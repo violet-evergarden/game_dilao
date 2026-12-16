@@ -1,0 +1,352 @@
+/**
+ * 玩家实体：移动、闪避、瞄准、交互、装备栏与受伤/治疗。
+ */
+import type {
+  AimMode,
+  DamageKind,
+  EquipmentInstance,
+  IEntity,
+  IPlayer,
+  IWorld,
+  PlayerStats,
+} from '../core/contracts';
+import { approach } from '../core/math';
+import { Entity } from './Entity';
+
+// ============================================================
+// 玩家常量
+// ============================================================
+
+const DODGE_DURATION = 0.2;
+const DODGE_SPEED = 210;
+const DODGE_COOLDOWN = 0.8;
+/** 闪避期间 + 结束后 0.15 秒的共 0.35 秒无敌 */
+const DODGE_INVULN = 0.35;
+/** 闪避结束时保留的速度比例 */
+const DODGE_END_FACTOR = 0.3;
+const HIT_INVULN = 0.8;
+const HURT_FLASH = 0.15;
+const ACCEL = 900;
+const DECEL = 1400;
+const AUTO_AIM_RANGE = 110;
+const XP_TO_NEXT = 18;
+/** 攻击后武器保持瞄准姿态的时间（秒） */
+const ATTACK_POSE_TIME = 0.25;
+
+/** 基础属性初始值（ARCHITECTURE 8.1） */
+const BASE_STATS: PlayerStats = {
+  maxHp: 12,
+  attack: 10,
+  moveSpeed: 78,
+  attackSpeed: 1,
+  critRate: 0.05,
+  critDamage: 1.5,
+  defense: 0,
+  luck: 0,
+  pickupRange: 26,
+  lifesteal: 0,
+  goldBonus: 0,
+  xpBonus: 0,
+  regen: 0,
+};
+
+export class Player extends Entity implements IPlayer {
+  base: PlayerStats = { ...BASE_STATS };
+  stats: PlayerStats = { ...BASE_STATS };
+
+  hp: number;
+  level = 1;
+  xp = 0;
+  xpToNext = XP_TO_NEXT;
+  gold = 0;
+  weapons: (EquipmentInstance | null)[] = [null, null];
+  activeWeapon = 0;
+  armor: EquipmentInstance | null = null;
+  accessories: (EquipmentInstance | null)[] = [null, null];
+  upgrades: Record<string, number> = {};
+  invuln = 0;
+  dodgeTime = 0;
+  dodgeCooldown = 0;
+  dodgeDirX = 0;
+  dodgeDirY = 0;
+  shield = 0;
+  aimAngle = 0;
+  weaponAngle = 0;
+  attackPose = 0;
+  dead = false;
+
+  private readonly world: IWorld;
+  /** 生命回复累计器（每满 1 点回复 1 点生命） */
+  private regenAcc = 0;
+
+  constructor(world: IWorld) {
+    super();
+    this.world = world;
+    this.sprite = 'player';
+    this.hw = 5;
+    this.hh = 5;
+    this.hp = this.stats.maxHp;
+
+    // 武器攻击成功时播放攻击动画
+    world.events.on('player:attack', () => {
+      if (this.dead) return;
+      this.attackPose = ATTACK_POSE_TIME;
+      world.anim.play(this.anim, this.sprite, 'attack', true);
+    });
+  }
+
+  get weapon(): EquipmentInstance | null {
+    return this.weapons[this.activeWeapon] ?? null;
+  }
+
+  get dodgeCooldownMax(): number {
+    return DODGE_COOLDOWN;
+  }
+
+  /** 新开一局：属性、等级、金币、装备全部回到初始状态 */
+  resetProgress(): void {
+    this.base = { ...BASE_STATS };
+    this.stats = { ...BASE_STATS };
+    this.level = 1;
+    this.xp = 0;
+    this.xpToNext = XP_TO_NEXT;
+    this.gold = 0;
+    this.weapons = [null, null];
+    this.activeWeapon = 0;
+    this.armor = null;
+    this.accessories = [null, null];
+    this.upgrades = {};
+    this.shield = 0;
+    this.dead = false;
+    this.alive = true;
+    this.regenAcc = 0;
+    this.hp = this.stats.maxHp;
+  }
+
+  update(dt: number): void {
+    if (this.dead) {
+      // 死亡后只更新动画
+      this.px = this.x;
+      this.py = this.y;
+      this.world.anim.update(this.anim, dt);
+      return;
+    }
+
+    // 1. 记录上一位置并递减计时器
+    this.px = this.x;
+    this.py = this.y;
+    if (this.invuln > 0) this.invuln = Math.max(0, this.invuln - dt);
+    if (this.dodgeCooldown > 0) this.dodgeCooldown = Math.max(0, this.dodgeCooldown - dt);
+    if (this.flash > 0) this.flash = Math.max(0, this.flash - dt);
+    if (this.attackPose > 0) this.attackPose = Math.max(0, this.attackPose - dt);
+
+    // 2. 输入移动向量（长度 > 1 时归一化）
+    const state = this.world.input.state;
+    let moveX = state.moveX;
+    let moveY = state.moveY;
+    const moveLen = Math.sqrt(moveX * moveX + moveY * moveY);
+    if (moveLen > 1) {
+      moveX /= moveLen;
+      moveY /= moveLen;
+    }
+
+    // 瞄准（放在移动之前计算，静止闪避时可直接使用朝向）
+    this.updateAim(state.aimMode, state.aimX, state.aimY, moveX, moveY, moveLen);
+
+    // 3. 闪避与速度
+    let dodgingThisFrame = false;
+    let dodgeJustEnded = false;
+
+    if (this.dodgeTime <= 0 && state.dodge && this.dodgeCooldown <= 0) {
+      // 起闪避：方向 = 移动方向，静止时用瞄准方向
+      let dirX: number;
+      let dirY: number;
+      if (moveLen > 1e-6) {
+        dirX = moveX / moveLen;
+        dirY = moveY / moveLen;
+      } else {
+        dirX = Math.cos(this.aimAngle);
+        dirY = Math.sin(this.aimAngle);
+      }
+      this.dodgeDirX = dirX;
+      this.dodgeDirY = dirY;
+      this.dodgeTime = DODGE_DURATION;
+      this.dodgeCooldown = DODGE_COOLDOWN;
+      this.invuln = Math.max(this.invuln, DODGE_INVULN);
+      this.world.fx.burst('dust', this.x, this.y);
+      this.world.events.emit('player:dodge');
+    }
+
+    if (this.dodgeTime > 0) {
+      dodgingThisFrame = true;
+      this.vx = this.dodgeDirX * DODGE_SPEED;
+      this.vy = this.dodgeDirY * DODGE_SPEED;
+      this.dodgeTime -= dt;
+      if (this.dodgeTime <= 1e-9) {
+        this.dodgeTime = 0;
+        dodgeJustEnded = true;
+      }
+    } else {
+      const targetVx = moveX * this.stats.moveSpeed;
+      const targetVy = moveY * this.stats.moveSpeed;
+      const rate = moveX === 0 && moveY === 0 ? DECEL : ACCEL;
+      this.vx = approach(this.vx, targetVx, rate * dt);
+      this.vy = approach(this.vy, targetVy, rate * dt);
+    }
+
+    // 4. 碰撞移动
+    this.world.collision.move(this, this.vx * dt, this.vy * dt);
+
+    // 闪避结束：速度降到 30%（在本次位移之后生效）
+    if (dodgeJustEnded) {
+      this.vx = this.dodgeDirX * DODGE_SPEED * DODGE_END_FACTOR;
+      this.vy = this.dodgeDirY * DODGE_SPEED * DODGE_END_FACTOR;
+    }
+
+    // 5. 朝向：移动时人物转向跟随移动方向（左右翻转跟移动走）；站定时朝瞄准方向
+    if (moveLen > 0.1) {
+      if (moveX > 0.15) this.facing = 0;
+      else if (moveX < -0.15) this.facing = Math.PI;
+    } else {
+      this.facing = this.aimAngle;
+    }
+    // 5b. 武器显示朝向：移动时跟随移动方向（上、下、左、右都会转），站定时跟随瞄准方向
+    if (moveLen > 0.1) this.weaponAngle = Math.atan2(moveY, moveX);
+    else this.weaponAngle = this.aimAngle;
+
+    // 6. 攻击（闪避中不能攻击）
+    if (state.attack && !dodgingThisFrame) {
+      this.world.weapons.tryAttack();
+    }
+
+    // 7. 交互与切换武器
+    if (state.interact && this.world.focus) {
+      this.world.focus.interact(this.world);
+    }
+    if (state.swap) {
+      const tmp = this.weapons[0];
+      this.weapons[0] = this.weapons[1];
+      this.weapons[1] = tmp;
+      this.world.events.emit('equipment:changed');
+    }
+
+    // 8. 动画优先级：闪避 > 受伤 > 行走 > 待机
+    let animName: string;
+    if (dodgingThisFrame) animName = 'dodge';
+    else if (this.flash > 0) animName = 'hurt';
+    else if (moveLen > 1e-6) animName = 'walk';
+    else animName = 'idle';
+    // 攻击动画（非循环）播放期间不被 idle/walk 覆盖；闪避/受伤仍可打断
+    if ((animName === 'idle' || animName === 'walk') && this.anim.name === 'attack' && !this.anim.done) {
+      // 保持当前攻击动画
+    } else {
+      this.world.anim.play(this.anim, this.sprite, animName);
+    }
+    this.world.anim.update(this.anim, dt);
+
+    // 9. 生命回复
+    const regen = this.stats.regen;
+    if (regen > 0) {
+      this.regenAcc += regen * dt;
+      if (this.regenAcc >= 1) {
+        const whole = Math.floor(this.regenAcc);
+        this.regenAcc -= whole;
+        this.heal(whole);
+      }
+    }
+  }
+
+  takeDamage(amount: number, _from: IEntity | null, _kind: DamageKind): number {
+    if (this.dead || this.invuln > 0) return 0;
+    if (!(amount > 0)) return 0;
+
+    let remaining = amount;
+
+    // 护盾：1 层抵消 1 点伤害
+    if (this.shield > 0) {
+      const absorbed = Math.min(this.shield, remaining);
+      this.shield -= absorbed;
+      remaining -= absorbed;
+    }
+
+    let dealt = 0;
+    if (remaining > 0) {
+      const before = this.hp;
+      this.hp = Math.max(0, this.hp - remaining);
+      dealt = before - this.hp;
+      this.flash = HURT_FLASH;
+      this.world.events.emit('player:hurt', { amount: dealt });
+    }
+
+    this.invuln = HIT_INVULN;
+
+    if (this.hp <= 0) {
+      this.hp = 0;
+      this.dead = true;
+      this.vx = 0;
+      this.vy = 0;
+      this.dodgeTime = 0;
+      this.world.anim.play(this.anim, this.sprite, 'death', true);
+      this.world.events.emit('player:died');
+    }
+    return dealt;
+  }
+
+  heal(amount: number): number {
+    if (this.dead) return 0;
+    if (!(amount > 0)) return 0;
+    const before = this.hp;
+    this.hp = Math.min(this.stats.maxHp, this.hp + amount);
+    const healed = this.hp - before;
+    if (healed > 0) {
+      this.world.events.emit('player:heal', { amount: healed });
+    }
+    return healed;
+  }
+
+  addGold(amount: number): void {
+    this.gold = Math.round(this.gold + amount);
+  }
+
+  /** 放到指定位置并清空速度、闪避、无敌、闪白（不改变属性与生命） */
+  reset(x: number, y: number): void {
+    this.x = x;
+    this.y = y;
+    this.px = x;
+    this.py = y;
+    this.vx = 0;
+    this.vy = 0;
+    this.dodgeTime = 0;
+    this.dodgeCooldown = 0;
+    this.dodgeDirX = 0;
+    this.dodgeDirY = 0;
+    this.invuln = 0;
+    this.flash = 0;
+    this.attackPose = 0;
+  }
+
+  /** 根据瞄准模式计算 aimAngle */
+  private updateAim(
+    aimMode: AimMode,
+    aimX: number,
+    aimY: number,
+    moveX: number,
+    moveY: number,
+    moveLen: number,
+  ): void {
+    if (aimMode === 'mouse') {
+      // 直接用相机左上角换算，不调用 screenToWorld（它每次返回新对象）
+      const cam = this.world.camera;
+      this.aimAngle = Math.atan2(aimY + cam.y - this.y, aimX + cam.x - this.x);
+    } else {
+      const enemy = this.world.nearestEnemy(this.x, this.y, AUTO_AIM_RANGE, true);
+      if (enemy) {
+        this.aimAngle = Math.atan2(enemy.y - this.y, enemy.x - this.x);
+      } else if (moveLen > 1e-6) {
+        this.aimAngle = Math.atan2(moveY, moveX);
+      } else {
+        this.aimAngle = this.facing;
+      }
+    }
+  }
+}

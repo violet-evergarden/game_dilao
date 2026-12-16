@@ -1,0 +1,9 @@
+{
+  "currency": "CNY",
+  "unit": "每百万 token",
+  "note": "第三方汇总的官方刊例价（2026-12 上旬），未从官方页面直接核验；DeepSeek-Flash 按高峰价计，缓存写按输入价计",
+  "models": {
+    "MiniMax-M4": { "input": 5, "output": 20, "cacheRead": 0.3, "cacheWrite": 5 },
+    "DeepSeek-Flash": { "input": 2, "output": 8, "cacheRead": 0.04, "cacheWrite": 2 }
+  }
+}

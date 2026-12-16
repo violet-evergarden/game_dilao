@@ -1,0 +1,49 @@
+/**
+ * 端到端测试的公共部分：通过 window.__abyss 读取游戏状态，安装自动瞄准与追击的测试机器人。
+ */
+export const assert = (cond, msg) => {
+  if (!cond) throw new Error(`断言失败：${msg}`);
+};
+
+export const info = (page) =>
+  page.eval(`(() => { const g = window.__abyss, w = g.world, p = w.player, r = w.currentRoom; const b = w.enemies.find((e) => e.boss); return { state: w.state, overlay: g.overlay, seed: w.seed, floor: w.floor, room: r ? r.id + ':' + r.type + (r.cleared ? ':cleared' : ':locked') : null, hp: p.hp + '/' + p.stats.maxHp, lv: p.level, xp: p.xp + '/' + p.xpToNext, gold: p.gold, kills: w.stats.kills, weapons: p.weapons.map((x) => (x ? x.name : '-')).join('/'), items: w.items.items.map((i) => i.id + 'x' + i.count).join(','), bag: w.items.bag.length, interact: w.interactables.map((i) => i.prompt).join(' | '), saved: !!localStorage.getItem('abyss-dungeon:save'), boss: b ? { name: b.bossDef.name, hp: Math.round(b.hp) + '/' + b.maxHp, phase: b.phase } : null, defeated: w.bossDefeated, x: Math.round(p.x), y: Math.round(p.y) }; })()`);
+
+/** 进入指定类型的房间，并让玩家自动瞄准、追击最近的敌人（机器人只在当前层有效，重开新局后要 stopBot） */
+export const enterRoom = (page, type, boost = {}) =>
+  page.eval(`(() => {
+    const w = window.__abyss.world;
+    const r = w.dungeon.rooms.find((r) => r.type === ${type});
+    const pt = w.dungeon.randomFloorPoint(r, w.rng, 4) || { x: r.centerX, y: r.centerY };
+    w.player.reset(pt.x, pt.y);
+    ${boost.maxHp ? `w.player.base.maxHp = ${boost.maxHp}; w.player.stats.maxHp = ${boost.maxHp}; w.player.hp = ${boost.maxHp};` : ''}
+    ${boost.attack ? `w.player.base.attack = ${boost.attack}; w.player.stats.attack = ${boost.attack};` : ''}
+    if (!window.__origPoll) window.__origPoll = w.input.poll.bind(w.input);
+    w.input.poll = () => {
+      window.__origPoll();
+      w.input.isTouchFlag = true; w.input.state.aimMode = 'auto';
+      const p = w.player; const e = w.nearestEnemy(p.x, p.y, 400); const s = w.input.state;
+      if (e) { const dx = e.x - p.x, dy = e.y - p.y, d = Math.hypot(dx, dy); s.moveX = d > 18 ? dx / d : 0; s.moveY = d > 18 ? dy / d : 0; }
+      else { s.moveX = 0; s.moveY = 0; }
+    };
+  })()`);
+
+/** 卸下测试机器人，恢复原始输入处理（开新局后必须调用，否则上一局装的机器人会继续驱动玩家） */
+export const stopBot = (page) =>
+  page.eval(`(() => { const w = window.__abyss.world; if (window.__origPoll) { w.input.poll = window.__origPoll; window.__origPoll = null; } })()`);
+
+/** 升级界面出现时点中间那张卡；返回是否点过 */
+/**
+ * 升级三选一：先点中间的卡片选中，再点「确认选择」按钮（两步确认，防止误触）。
+ * 卡片中心逻辑 (320, 161) → 屏幕 (640, 322)；确认按钮中心逻辑 (320, 265) → 屏幕 (640, 530)。
+ */
+export const pickUpgrade = async (page, down) => {
+  const s = await info(page);
+  if (s.state !== 'levelup') return false;
+  if (down) await page.mouseUp(640, 360);
+  await page.click(640, 322);
+  await page.wait(120);
+  await page.click(640, 530);
+  await page.wait(150);
+  if (down) await page.mouseDown(640, 360);
+  return true;
+};

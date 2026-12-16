@@ -1,0 +1,27 @@
+{"taskId":"M4-ENV","task":"检查项目目录与双模型编排环境（含路由探测）","type":"architecture","model":"MiniMax-M4","self":true,"status":"ok","note":"主会话模型由日志确认为 MiniMax-M4；haiku 别名子 Agent 实测为 DeepSeek-Flash，opus 别名子 Agent 实测为 MiniMax-M4"}
+{"taskId":"M4-ARCH","task":"架构设计：跨模块契约、架构与设计规范、调色板、数学与随机数工具","type":"architecture","model":"MiniMax-M4","self":true,"status":"ok"}
+{"taskId":"M4-TOOLS","task":"双模型调用统计脚本与单价表","type":"infra","model":"MiniMax-M4","self":true,"status":"ok"}
+{"taskId":"M4-DATA","task":"数值表：怪物/Boss、武器、护甲饰品、被动道具、升级强化","type":"balance","model":"MiniMax-M4","self":true,"status":"ok"}
+{"taskId":"P3-A","agentId":"a16f34f37050dcab4","status":"failed","note":"429 Token Plan 用量上限，未写出任何文件；已重新派发"}
+{"taskId":"P2-C","agentId":"ab4570459c68e3f19","status":"ok","note":"429 中断于武器模块；四个文件均已落盘并通过校验，未做截图自检，由 M4 复核"}
+{"taskId":"P2-D","agentId":"a623ec67bb3a78f74","status":"ok","note":"429 中断；30 个道具图标已落盘并通过校验，装备图标由 P2-E 补完"}
+{"taskId":"P4-A","agentId":"a5908217a49512f4d","status":"failed","note":"429 Token Plan 用量上限，仅写出 4 个基础文件；重派后完成"}
+{"taskId":"P5-B","agentId":"a891fee5ee901fcb1","status":"ok","note":"429 配额中断；已写出 DamageSystem 与 WeaponSystem，其余（CombatSystem、FxSystem、测试）由 M4 完成"}
+{"taskId":"M4-INT","task":"首次整合：World / Game / 入口，空实现系统，并在浏览器实测移动、碰撞、迷雾、闪避、暂停","type":"architecture","model":"MiniMax-M4","self":true,"status":"ok"}
+{"taskId":"M4-P5B","task":"战斗与特效系统剩余部分：CombatSystem、FxSystem 及其单元测试","type":"standard","model":"MiniMax-M4","self":true,"status":"ok","note":"Flash 因配额中断后由 M4 接手完成"}
+{"taskId":"M4-REFACTOR","task":"契约枚举改为常量对象、战斗契约补充、测试替身修正、无头浏览器驱动改进","type":"architecture","model":"MiniMax-M4","self":true,"status":"ok"}
+{"taskId":"P6-A","agentId":"ad3d8bf2aa6d768b2","status":"ok","note":"429 配额中断；Equipment / ItemSystem / ItemEffects / LootSystem 与物品系统测试已完成，M4 修正 2 处测试问题并补写掉落测试"}
+{"taskId":"P6-B","agentId":"af6037a0eea51647e","status":"ok","note":"429 配额中断，但 Pickup / Ally / GroundItem / TreasureChest / ShopStand / Portal 与 20 项测试均已完成并通过，由 M4 复核"}
+{"taskId":"P7-A","agentId":"ac558fbfd635eead4","status":"ok","note":"首次因 429 中断，用户随后恢复了该 Agent 继续执行"}
+{"taskId":"M4-AUDIO","task":"音频系统：36 种程序化音效与步进音序器背景音乐，冒烟测试","type":"standard","model":"MiniMax-M4","self":true,"status":"ok","note":"Flash 配额不可用期间由 M4 完成"}
+{"taskId":"M4-LEVEL","task":"等级系统与升级界面","type":"standard","model":"MiniMax-M4","self":true,"status":"ok","note":"Flash 配额不可用期间由 M4 完成"}
+{"taskId":"M4-UI","task":"界面：HUD、小地图、触摸控件、菜单、暂停、设置、操作说明、背包、结算","type":"standard","model":"MiniMax-M4","self":true,"status":"ok","note":"Flash 配额不可用期间由 M4 完成"}
+{"taskId":"M4-SAVE","task":"存档系统与读写、读档恢复、主循环容错","type":"standard","model":"MiniMax-M4","self":true,"status":"ok","note":"Flash 配额不可用期间由 M4 完成"}
+{"taskId":"M4-INT2","task":"第六、九阶段整合（拾取、宝箱、商店、召唤物、存档恢复、完整流程实测）","type":"architecture","model":"MiniMax-M4","self":true,"status":"ok"}
+{"taskId":"M4-BOSS-INT","task":"Boss 接入：Boss 房生成、击败奖励（金色宝箱与传送门）、Boss 音乐、界面重叠修正","type":"architecture","model":"MiniMax-M4","self":true,"status":"ok"}
+{"taskId":"M4-E2E","task":"端到端测试（basic / boss / misc / touch）、高刷新率丢按键修复、端到端脚本与文档","type":"standard","model":"MiniMax-M4","self":true,"status":"ok","note":"中途用户在会话里把主会话模型切换为 DeepSeek-Flash，之后的收尾工作由 DeepSeek-Flash 完成"}
+{"taskId":"FIN-E2E-FIX","task":"端到端测试机器人卸载、骷髅友军视线判定、读档 Boss 房落点、打包产物验证","type":"standard","model":"DeepSeek-Flash","self":true,"status":"ok","note":"用户切换主会话模型后由 DeepSeek-Flash 完成"}
+{"taskId":"FIX-DOOR-STUCK","task":"修复第一关卡住：进入战斗房间时锁门把玩家卡在门口","type":"bugfix","model":"DeepSeek-Flash","self":true,"status":"ok","note":"根因：玩家中心刚进入房间即锁门，身体还压着门洞瓦片，门变实心后碰撞拒绝一切移动。修复：锁门时把重叠实体推入房间空位；碰撞移动增加自解卡兜底；刷怪时推出重叠；新增 collision 单测与 door 端到端回归"}
+{"taskId":"FEAT-HIRES-FACING","task":"逻辑画布 320×180 提升到 640×360（UI 按新分辨率重排）；人物朝向改为跟随移动方向翻转；修复 Boss 血条全程显示与浮层点击穿透","type":"standard","model":"DeepSeek-Flash","self":true,"status":"ok","note":"用户要求：把像素做高一点、人物转向根据方向转。改动涉及 contracts/touchLayout/Player/Renderer 注释与 10 个 UI 文件；新增朝向单测、摄像头测试改为与分辨率无关、更新端到端点击坐标"}
+{"taskId":"FEAT-PANEL-FX-ENEMY-SHOP","task":"人物属性面板完善、攻击特效、怪物增强、商店界面与店主","type":"standard","model":"DeepSeek-Flash","self":true,"status":"ok","note":"属性面板扩展到 14 项属性+伤害减免+当前武器面板+已获强化；新增投射物拖尾/枪口闪光/连锁闪电折线/暴击与爆炸环/闪避残影，并修复特效层坐标系错位（此前所有特效画在屏幕外）；怪物数值与刷怪预算上调；商店改为 5 件货物+店主+独立商店界面"}
+{"taskId":"FEAT-D2-HUD-SKILLS","task":"主角攻击特效增强；暗黑2式装备栏/技能图标布局；技能图标完善（skillSprites 16×16）；升级三选一改为两步确认防误触","type":"standard","model":"DeepSeek-Flash","self":true,"status":"ok","note":"新增 skillSprites.ts（4 个 16×16 技能图标）并纳入精灵校验；GameHUD 电脑模式改为暗黑2式底部控制台（生命/经验宝珠、技能格、切换武器、道具腰带）+ 右上角小纸娃娃装备栏；背包界面装备区改为纸娃娃；主角攻击新增施法光环、命中环、刀尖火花、武器挥砍残影；升级界面点击卡片只选中，需点「确认选择」或回车才生效"}
