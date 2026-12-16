@@ -166,7 +166,23 @@ export class ThreeWorld implements FxSink {
 
   constructor() {
     this.glCanvas = document.createElement('canvas');
-    this.renderer = new THREE.WebGLRenderer({ canvas: this.glCanvas, antialias: false, alpha: false, powerPreference: 'high-performance' });
+    // 先自行探测 WebGL 上下文：THREE.WebGLRenderer 在创建失败时会向控制台输出 3 条 console.error；
+    // 无 WebGL 的环境应由 Renderer 静默回退到 Canvas2D，而不是在控制台留下报错。
+    let gl: WebGL2RenderingContext | WebGLRenderingContext | null = null;
+    try {
+      gl = this.glCanvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' });
+      if (!gl) gl = this.glCanvas.getContext('webgl', { antialias: false, alpha: false });
+    } catch {
+      gl = null;
+    }
+    if (!gl) throw new Error('WebGL 不可用');
+    this.renderer = new THREE.WebGLRenderer({
+      canvas: this.glCanvas,
+      context: gl,
+      antialias: false,
+      alpha: false,
+      powerPreference: 'high-performance',
+    });
     this.renderer.setPixelRatio(1);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.setClearColor(0x000000, 1);
