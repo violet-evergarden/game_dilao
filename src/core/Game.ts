@@ -286,9 +286,17 @@ export class Game {
   // 每帧
   // ------------------------------------------------------------
 
+  /** 同步输入管理器的 UI 模式：非游玩状态或浮层打开时，触摸作为 UI 指针而不是摇杆 / 虚拟按键 */
+  private syncInputMode(): void {
+    const st = this.world.state;
+    const ui = this.overlay !== null || (st !== 'playing' && st !== 'transition');
+    this.input.setUiMode(ui);
+  }
+
   private update(dt: number): void {
     if (!this.polled) {
-      // 每帧开始：汇总输入，然后让 HUD 处理本帧的按键边沿（必须在逻辑步消费边沿之前）
+      // 每帧开始：同步 UI 模式并汇总输入，然后让 HUD 处理本帧的按键边沿（必须在逻辑步消费边沿之前）
+      this.syncInputMode();
       this.input.poll();
       this.polled = true;
       if (!this.overlay && this.world.state !== 'menu') this.hud.update(FIXED_DT);

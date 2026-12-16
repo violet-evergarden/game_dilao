@@ -137,6 +137,11 @@ export class InputManager implements IInput {
   // UI 指针（既不在摇杆区也没命中虚拟按键）
   private uiPointerId: number | null = null;
   private uiPointerDown = false;
+  /**
+   * UI 模式：菜单 / 背包 / 商店 / 升级三选一 / 暂停 / 结算等界面状态下为 true。
+   * 此时触摸一律作为 UI 指针（点击界面按钮、道具格、卡片），不启动虚拟摇杆或虚拟按键。
+   */
+  private uiMode = false;
 
   private readonly canvas: HTMLCanvasElement;
 
@@ -158,6 +163,23 @@ export class InputManager implements IInput {
 
   get isTouch(): boolean {
     return this.isTouchFlag;
+  }
+
+  /** 设置 UI 模式（由 Game 根据当前状态 / 浮层每帧同步） */
+  setUiMode(on: boolean): void {
+    if (this.uiMode === on) return;
+    this.uiMode = on;
+    if (on) {
+      // 切入 UI 状态时释放残留的摇杆 / 虚拟按键指针，避免旧手指的移动/抬起事件干扰界面
+      this.joystickActive = false;
+      this.joystickId = null;
+      this.joystick.active = false;
+      this.buttonPointers.clear();
+      this.attackPointerCount = 0;
+      this.skillPointerCount = 0;
+      this.uiPointerId = null;
+      this.uiPointerDown = false;
+    }
   }
 
   poll(): void {
@@ -407,6 +429,15 @@ export class InputManager implements IInput {
     this.updatePointerPos(e);
     const x = this.pointerX;
     const y = this.pointerY;
+
+    // UI 状态（菜单 / 背包 / 商店 / 升级 / 暂停 / 结算）：触摸直接作为 UI 指针，
+    // 不进入摇杆或虚拟按键（否则左半屏的道具格、左侧升级卡片、商店标签页等无法点击）。
+    if (this.uiMode) {
+      this.uiPointerId = e.pointerId;
+      this.uiPointerDown = true;
+      this.latch('pointerPressed');
+      return;
+    }
 
     // 点在 HUD 背包按钮上：作为 UI 指针处理，不启动摇杆
     const onBagButton =
