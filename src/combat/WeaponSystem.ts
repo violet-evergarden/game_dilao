@@ -163,7 +163,7 @@ export class WeaponSystem implements IWeaponSystem {
     world.fx.slash(player.x, player.y, angle, 26 + 14 * r, 1.3, color);
     world.fx.burst(full ? 'crit' : 'magic', sx, sy);
     world.fx.ring(sx, sy, 12 + 14 * r, color, 0.25);
-    world.audio.play('swingHeavy');
+    world.audio.play('wave');
     if (full) world.audio.play('magic');
     // 播放攻击动画并保持攻击姿态
     world.events.emit('player:attack', { weapon: player.weapon?.kind ?? 'shortsword' });

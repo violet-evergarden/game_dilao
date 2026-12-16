@@ -122,9 +122,10 @@ export interface GameEvents {
   'cmd:resume': void;
   'cmd:restart': void;
   'cmd:toMenu': void;
-  /** 打开设置 / 操作说明浮层 */
+  /** 打开设置 / 操作说明 / 灵魂祭坛浮层 */
   'cmd:settings': void;
   'cmd:help': void;
+  'cmd:meta': void;
   /** 关闭当前浮层，或从暂停 / 背包返回游戏 */
   'cmd:back': void;
   /** 打开背包界面（点击 HUD 的背包按钮时发出） */
@@ -1199,6 +1200,20 @@ export interface SaveData {
   bossDefeated: boolean;
 }
 
+/** 永久成长（局外成长）：灵魂结晶与祭坛强化 */
+export interface IMetaProgress {
+  read(): { souls: number; levels: Record<string, number> };
+  levelOf(id: string): number;
+  /** 下一级价格；已满级返回 null */
+  nextCost(id: string): number | null;
+  canBuy(id: string): boolean;
+  buy(id: string): boolean;
+  /** 给一次冒险结算发放灵魂结晶，返回发放数量 */
+  award(floor: number, kills: number, victory: boolean): number;
+  /** 把已购买的永久强化应用到新一局的玩家身上 */
+  applyTo(world: IWorld): Record<string, number>;
+}
+
 export interface BestRecord {
   floor: number;
   level: number;
@@ -1253,7 +1268,8 @@ export type SfxName =
   | 'heal'
   | 'summon'
   | 'slam'
-  | 'warn';
+  | 'warn'
+  | 'wave';
 
 export type MusicTrack = 'none' | 'menu' | 'explore' | 'combat' | 'boss' | 'victory' | 'dead';
 
@@ -1397,6 +1413,8 @@ export interface IWorld {
   readonly level: ILevelSystem;
   readonly items: IItemSystem;
   readonly save: ISaveSystem;
+  /** 永久成长（灵魂结晶 / 灵魂祭坛），跨局保留 */
+  readonly meta: IMetaProgress;
 
   readonly player: IPlayer;
   /** 活动列表：只遍历，不在遍历时增删（spawn 时 push，alive=false 的在帧末统一移除）。 */

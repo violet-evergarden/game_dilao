@@ -13,6 +13,8 @@ const PANEL_H = 272;
 export class ResultScreen implements IScreen {
   private readonly list: MenuList;
   private victory = false;
+  /** 本局结算获得的灵魂结晶数量（由 Game 在进入结算前写入） */
+  soulsGained = 0;
   private lines: [string, string][] = [];
 
   constructor(private readonly world: IWorld, private readonly input: IInput) {
@@ -37,6 +39,7 @@ export class ResultScreen implements IScreen {
       ['击杀', String(w.stats.kills)],
       ['金币', String(p.gold)],
       ['用时', `${mm}:${ss}`],
+      ['灵魂结晶', `+${this.soulsGained}`],
     ];
   }
 
@@ -53,7 +56,7 @@ export class ResultScreen implements IScreen {
     text(ctx, this.victory ? '你带着宝藏回到了地面' : '地牢吞没了又一位冒险者', LOGICAL_W / 2, y + 46, { align: 'center', color: UI_COLORS.textDim });
 
     for (let i = 0; i < this.lines.length; i++) {
-      const ly = y + 76 + i * 20;
+      const ly = y + 70 + i * 17;
       text(ctx, this.lines[i][0], x + 60, ly, { color: UI_COLORS.textDim });
       text(ctx, this.lines[i][1], x + PANEL_W - 60, ly, { align: 'right', color: UI_COLORS.text });
     }

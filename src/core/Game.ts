@@ -19,6 +19,7 @@ import { HelpScreen } from '../ui/HelpScreen';
 import { InventoryUI } from '../ui/InventoryUI';
 import { LevelUpUI } from '../ui/LevelUpUI';
 import { MainMenu } from '../ui/MainMenu';
+import { MetaUI } from '../ui/MetaUI';
 import { PauseMenu } from '../ui/PauseMenu';
 import { ResultScreen } from '../ui/ResultScreen';
 import { SettingsUI } from '../ui/SettingsUI';
@@ -48,10 +49,11 @@ export class Game {
   private readonly settingsUI: SettingsUI;
   private readonly help: HelpScreen;
   private readonly shopUI: ShopUI;
+  private readonly metaUI: MetaUI;
   private readonly loop: GameLoop;
 
   /** 盖在当前界面之上的浮层 */
-  private overlay: 'settings' | 'help' | null = null;
+  private overlay: 'settings' | 'help' | 'meta' | null = null;
   /** 本帧是否已经汇总过输入（poll 每帧只调用一次） */
   private polled = false;
   /** 顿帧剩余时间：大于 0 时逻辑暂停，渲染照常 */
@@ -80,6 +82,7 @@ export class Game {
     this.settingsUI = new SettingsUI(this.world, this.input);
     this.help = new HelpScreen(this.world, this.input);
     this.shopUI = new ShopUI(this.world, this.input);
+    this.metaUI = new MetaUI(this.world, this.input);
     this.applySettings();
 
     this.loop = new GameLoop(
@@ -107,6 +110,9 @@ export class Game {
     });
     ev.on('cmd:help', () => {
       this.overlay = 'help';
+    });
+    ev.on('cmd:meta', () => {
+      this.overlay = 'meta';
     });
     ev.on('cmd:portal', (e) => this.usePortal(e.targetFloor));
     ev.on('shop:open', () => {
@@ -209,6 +215,8 @@ export class Game {
   private back(): void {
     if (this.overlay) {
       this.overlay = null;
+      // 从灵魂祭坛 / 设置返回主菜单时刷新菜单上的文字（灵魂结晶数、最佳纪录）
+      if (this.world.state === 'menu') this.menu.onShow();
     } else if (this.world.state === 'paused') {
       this.resume();
     } else if (this.world.state === 'inventory') {
@@ -250,6 +258,8 @@ export class Game {
       (victory && !best.victory) ||
       (victory === best.victory && (w.floor > best.floor || (w.floor === best.floor && w.player.level > best.level)));
     if (better) w.save.writeBest({ floor: w.floor, level: w.player.level, kills: w.stats.kills, victory: victory || best.victory });
+    // 结算发放灵魂结晶（永久成长货币），死亡与胜利都会获得
+    this.result.soulsGained = w.meta.award(w.floor, w.stats.kills, victory);
     w.save.clearSave();
     this.result.onShow();
     w.audio.music(victory ? 'victory' : 'dead');
@@ -420,6 +430,7 @@ export class Game {
 
     if (this.overlay === 'settings') this.settingsUI.render(ctx);
     else if (this.overlay === 'help') this.help.render(ctx);
+    else if (this.overlay === 'meta') this.metaUI.render(ctx);
 
     this.renderer.present();
     this.input.endFrame();

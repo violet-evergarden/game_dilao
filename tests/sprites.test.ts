@@ -60,6 +60,7 @@ const REQUIRED: Record<string, string[]> = {
   itemSprites: ITEM_IDS.map((id) => `item_${id}`),
   equipmentSprites: EQUIP_IDS.map((id) => `eq_${id}`),
   skillSprites: ['skill_attack', 'skill_dodge', 'skill_swap', 'skill_interact', 'skill_wave'],
+  eventSprites: ['event_spring', 'event_altar', 'event_cup', 'event_forge'],
 };
 
 /** 模块名 → 允许的 key 前缀 */
@@ -74,6 +75,7 @@ const PREFIX: Record<string, RegExp> = {
   itemSprites: /^item_/,
   equipmentSprites: /^eq_/,
   skillSprites: /^skill_/,
+  eventSprites: /^event_/,
 };
 
 const CHARACTERS = /^(player|slime|skeleton|archer|ghost|guard|ally_skeleton|boss_)/;

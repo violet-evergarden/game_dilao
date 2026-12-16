@@ -35,7 +35,7 @@ function fakeAudio(): { ctx: AudioContext; oscillators: () => number } {
 const SFX: SfxName[] = [
   'swing', 'swingHeavy', 'shoot', 'magic', 'fire', 'explosion', 'hit', 'crit', 'kill', 'hurt', 'dodge', 'coin', 'heart', 'chest',
   'levelup', 'pickup', 'door', 'lock', 'bossIntro', 'bossRoar', 'bossPhase', 'bossDie', 'uiMove', 'uiOk', 'uiBack', 'portal',
-  'buy', 'deny', 'shield', 'burn', 'freeze', 'zap', 'heal', 'summon', 'slam', 'warn',
+  'buy', 'deny', 'shield', 'burn', 'freeze', 'zap', 'heal', 'summon', 'slam', 'warn', 'wave',
 ];
 const TRACKS: MusicTrack[] = ['menu', 'explore', 'combat', 'boss', 'victory', 'dead'];
 

@@ -8,7 +8,7 @@ export default async (page) => {
   let s = await info(page);
   assert(s.state === 'menu', '启动后应停在主菜单');
 
-  await page.click(640, 390); // 新的冒险（逻辑 320,195）
+  await page.click(640, 358); // 新的冒险（逻辑 320,179；主菜单现在有 5 个按钮）
   await page.wait(600);
   s = await info(page);
   assert(s.state === 'playing' && s.saved, '新游戏应进入游玩状态并写入存档');
@@ -67,7 +67,7 @@ export default async (page) => {
   s = await info(page);
   assert(s.state === 'menu' && s.saved, '刷新后应回到主菜单且仍有存档');
 
-  await page.click(640, 326); // 继续冒险（逻辑 320,163）
+  await page.click(640, 300); // 继续冒险（逻辑 320,150）
   await page.wait(600);
   s = await info(page);
   assert(s.state === 'playing', '继续冒险应进入游玩状态');

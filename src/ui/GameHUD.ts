@@ -478,5 +478,14 @@ export class GameHUD implements IScreen {
     const y = touch ? 54 : 28;
     text(ctx, name, LOGICAL_W / 2, y, { align: 'center', color: Palette.purple5 });
     PixelRenderer.bar(ctx, 220, y + 14, 200, 7, Math.max(0, boss.hp / boss.maxHp), UI_COLORS.hp, UI_COLORS.hpBack);
+    // 阶段刻度：在 Boss 血条上标出阶段切换的血量阈值
+    const def = (boss as unknown as { bossDef?: { phases?: { hpThreshold: number }[] } }).bossDef;
+    if (def && def.phases) {
+      for (let i = 1; i < def.phases.length; i++) {
+        const tx = 220 + Math.round(200 * Math.min(1, def.phases[i].hpThreshold));
+        PixelRenderer.fillRect(ctx, tx, y + 14, 1, 7, Palette.black);
+        PixelRenderer.fillRect(ctx, tx, y + 13, 1, 1, UI_COLORS.accent);
+      }
+    }
   }
 }

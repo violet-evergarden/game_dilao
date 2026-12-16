@@ -24,6 +24,18 @@ export const DECOR_KEYS: readonly string[] = [
 ];
 
 const TORCH_DECOR = 20;
+/** 光照层：1/4 分辨率的离屏画布（160×90），画完再按 4 倍像素放大叠到逻辑画布上 */
+const LIGHT_W = LOGICAL_W / 4;
+const LIGHT_H = LOGICAL_H / 4;
+const LIGHT_SCALE = 4;
+/** 环境暗度（0..1）：整屏蒙上的夜色，由光源挖空 */
+const AMBIENT_DARK = 0.46;
+/** 玩家自身的光照半径（逻辑像素） */
+const PLAYER_LIGHT_RADIUS = 78;
+/** 火把的光照半径（逻辑像素） */
+const TORCH_LIGHT_RADIUS = 46;
+/** 漂浮尘埃粒子数量 */
+const DUST_COUNT = 22;
 const CHUNK_TILES = 8;
 const CHUNK_PX = CHUNK_TILES * TILE;
 const MAX_CHUNKS = 64;
@@ -46,6 +58,10 @@ export class Renderer implements IRenderer {
   /** 复用的实体绘制列表（玩家 + 敌人 + 友军） */
   private readonly drawList: IEntity[] = [];
 
+  /** 光照层画布与上下文（低分辨率，靠像素放大得到块状的光照衰减） */
+  private readonly lightCanvas: HTMLCanvasElement;
+  private readonly lightCtx: CanvasRenderingContext2D | null;
+
   private readonly onResize = (): void => this.resize();
 
   constructor(displayCanvas: HTMLCanvasElement) {
@@ -63,6 +79,12 @@ export class Renderer implements IRenderer {
 
     this.canvas = logical;
     this.ctx = ctx;
+
+    const light = document.createElement('canvas');
+    light.width = LIGHT_W;
+    light.height = LIGHT_H;
+    this.lightCanvas = light;
+    this.lightCtx = light.getContext('2d');
 
     window.addEventListener('resize', this.onResize);
     this.resize();
@@ -130,6 +152,92 @@ export class Renderer implements IRenderer {
     // 所以必须在还原平移之后、以未平移的上下文调用。
     world.fx.render(ctx, camX, camY);
     this.drawFog(world, camX, camY);
+    // 动态光照（玩家与火把周围的局部照明）与漂浮尘埃
+    this.drawLighting(world, camX, camY);
+    this.drawDust(ctx, world.time.elapsed);
+  }
+
+  /**
+   * 动态光照：把整屏压暗成"地牢夜色"，再用 destination-out 把玩家、火把、传送门周围挖亮。
+   * 光源画在 160×90 的低分辨率画布上再按 4 倍最近邻放大，得到像素风的光照衰减。
+   */
+  private drawLighting(world: IWorld, camX: number, camY: number): void {
+    const lc = this.lightCtx;
+    if (!lc) return;
+    lc.globalCompositeOperation = 'source-over';
+    lc.globalAlpha = 1;
+    lc.clearRect(0, 0, LIGHT_W, LIGHT_H);
+    lc.fillStyle = `rgba(8, 6, 20, ${AMBIENT_DARK})`;
+    lc.fillRect(0, 0, LIGHT_W, LIGHT_H);
+    lc.globalCompositeOperation = 'destination-out';
+
+    const t = world.time.elapsed;
+    const cut = (sx: number, sy: number, radius: number, strength: number): void => {
+      // sx/sy 为逻辑画布坐标；光源画布是 1/4 分辨率
+      const cx = sx / LIGHT_SCALE;
+      const cy = sy / LIGHT_SCALE;
+      const r = Math.max(1, radius / LIGHT_SCALE);
+      if (cx + r < 0 || cy + r < 0 || cx - r > LIGHT_W || cy - r > LIGHT_H) return;
+      const g = lc.createRadialGradient(cx, cy, 0, cx, cy, r);
+      g.addColorStop(0, `rgba(0,0,0,${strength})`);
+      g.addColorStop(0.55, `rgba(0,0,0,${strength * 0.55})`);
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      lc.fillStyle = g;
+      lc.fillRect(cx - r, cy - r, r * 2, r * 2);
+    };
+
+    // 玩家（自己就是光源，随呼吸/蓄力微微闪烁；蓄力越满光越亮）
+    const p = world.player;
+    const pSX = p.x - camX;
+    const pSY = p.y - camY;
+    let pr = PLAYER_LIGHT_RADIUS + Math.sin(t * 4) * 3;
+    if (p.charging) pr += 14;
+    cut(pSX, pSY, pr, 0.96);
+
+    // 视野内的火把（轻微摇曳）
+    const map = world.dungeon.tileMap;
+    const tx0 = Math.max(0, Math.floor(camX / TILE));
+    const ty0 = Math.max(0, Math.floor(camY / TILE));
+    const tx1 = Math.min(map.width - 1, Math.floor((camX + LOGICAL_W - 1) / TILE));
+    const ty1 = Math.min(map.height - 1, Math.floor((camY + LOGICAL_H - 1) / TILE));
+    for (let ty = ty0; ty <= ty1; ty++) {
+      for (let tx = tx0; tx <= tx1; tx++) {
+        if (map.decor[map.index(tx, ty)] !== TORCH_DECOR) continue;
+        if (map.get(tx, ty) !== TileType.Wall) continue;
+        if (!world.fog.isVisible(tx, ty)) continue;
+        const flicker = 1 + Math.sin(t * 11 + tx * 2.3 + ty * 1.7) * 0.08 + Math.sin(t * 23 + tx) * 0.04;
+        cut(tx * TILE + 8 - camX, ty * TILE + 10 - camY, TORCH_LIGHT_RADIUS * flicker, 0.9);
+      }
+    }
+
+    // 传送门（紫色微光）
+    for (const it of world.interactables) {
+      if (!('targetFloor' in it)) continue;
+      if (!world.fog.isVisibleAt(it.x, it.y)) continue;
+      cut(it.x - camX, it.y - camY, 46 + Math.sin(t * 5) * 4, 0.85);
+    }
+
+    lc.globalCompositeOperation = 'source-over';
+    const ctx = this.ctx;
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(this.lightCanvas, 0, 0, LOGICAL_W, LOGICAL_H);
+    ctx.imageSmoothingEnabled = false;
+  }
+
+  /** 漂浮在画面上的细小尘埃：低成本的环境动画（纯屏幕空间，确定性轨迹） */
+  private drawDust(ctx: CanvasRenderingContext2D, t: number): void {
+    const prev = ctx.globalAlpha;
+    ctx.fillStyle = '#b9b7c4';
+    for (let i = 0; i < DUST_COUNT; i++) {
+      const seed = i * 127.1 + 43.7;
+      const sp = 3 + ((i * 37) % 5);
+      const x = (((seed * 61.3 + t * sp) % LOGICAL_W) + LOGICAL_W) % LOGICAL_W;
+      const y = (((seed * 23.9 + t * (sp * 0.45) + Math.sin(t * 0.7 + i) * 6) % LOGICAL_H) + LOGICAL_H) % LOGICAL_H;
+      const a = 0.18 + 0.2 * (0.5 + 0.5 * Math.sin(t * 1.6 + i * 1.9));
+      ctx.globalAlpha = a;
+      ctx.fillRect(Math.round(x), Math.round(y), 1, 1);
+    }
+    ctx.globalAlpha = prev;
   }
 
   // ----------------------------------------------------------

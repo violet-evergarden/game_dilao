@@ -61,8 +61,11 @@ import { Boss } from '../entities/Boss';
 import { Enemy } from '../entities/Enemy';
 import { Pickup } from '../entities/Pickup';
 import { rollRarity } from '../items/Equipment';
+import { EventShrine } from '../items/EventShrine';
+import type { EventKind } from '../items/EventShrine';
 import { GroundItem } from '../items/GroundItem';
 import { ItemSystem } from '../items/ItemSystem';
+import { SpikeTrap } from '../items/SpikeTrap';
 import { Portal } from '../items/Portal';
 import { Shopkeeper } from '../items/Shopkeeper';
 import { ShopStand } from '../items/ShopStand';
@@ -77,6 +80,7 @@ import { CollisionSystem } from '../systems/CollisionSystem';
 import { FxSystem } from '../systems/FxSystem';
 import { LevelSystem, xpToNext } from '../systems/LevelSystem';
 import { LootSystem } from '../systems/LootSystem';
+import { MetaProgress } from '../systems/MetaProgress';
 
 /** 读档时套用到楼层上的标记 */
 export interface FloorFlags {
@@ -114,6 +118,8 @@ export class World implements IWorld {
   readonly level: ILevelSystem;
   readonly items: ItemSystem;
   readonly save: ISaveSystem;
+  /** 永久成长（灵魂结晶 / 灵魂祭坛） */
+  readonly meta: MetaProgress = new MetaProgress();
 
   readonly player: Player;
   readonly enemies: IEnemy[] = [];
@@ -175,6 +181,10 @@ export class World implements IWorld {
     this.stats.chestsOpened = 0;
     this.player.resetProgress();
     this.items.reset();
+    // 永久强化（灵魂祭坛）在新开一局时生效
+    this.meta.applyTo(this);
+    this.items.recompute();
+    this.player.hp = this.player.stats.maxHp;
     this.player.weapons[0] = starterWeapon();
     this.loadFloor(1);
   }
@@ -192,14 +202,31 @@ export class World implements IWorld {
     this.collision.setMap(this.dungeon.tileMap);
     this.camera.setBounds(this.dungeon.width * TILE, this.dungeon.height * TILE);
 
+    // 事件房：从普通房间里按种子随机挑一间，不刷怪，中心放一个神龛（泉水 / 祭坛 / 圣杯 / 锻造台）
+    const evRng = new RNG(hashInt(this.seed, floor * 977 + 13));
+    const normalRooms = this.dungeon.rooms.filter((r) => r.type === RoomType.Normal);
+    const eventRoom = normalRooms.length > 0 ? evRng.pick(normalRooms) : null;
+    const eventKind: EventKind = evRng.pick(['spring', 'altar', 'cup', 'forge'] as EventKind[]);
+    const eventUid = eventRoom ? `${floor}-${eventRoom.id}-ev` : '';
+    if (eventRoom) eventRoom.cleared = true;
+
     for (const room of this.dungeon.rooms) {
       if (flags?.cleared.has(room.id)) room.cleared = true;
       if (flags?.visited.has(room.id)) {
         room.visited = true;
         this.fog.revealRoom(room);
       }
-      // 战斗房间的怪物在生成地牢时就放好；只有玩家所在房间的怪物会更新
+      // 战斗房间的怪物在生成地牢时就放好；只有玩家所在房间的怪物会更新（事件房没有怪物）
       if (!room.cleared) spawnRoom(this, room);
+
+      if (eventRoom && room.id === eventRoom.id) {
+        const shrine = new EventShrine(this, eventUid, room.centerX, room.centerY, eventKind);
+        if (flags?.openedChests.has(eventUid)) {
+          shrine.used = true;
+          shrine.enabled = false;
+        }
+        this.addInteractable(shrine);
+      }
 
       if (room.type === RoomType.Treasure) {
         const uid = chestUid(floor, room.id);
@@ -229,6 +256,9 @@ export class World implements IWorld {
       }
     }
 
+    // 地刺陷阱：按种子确定性地撒在普通房间（事件房除外），每层 2 + 层数 个
+    this.placeTraps(floor, flags, eventRoom ? eventRoom.id : -1);
+
     // 玩家出现在起点房间中心（起点房间没有障碍，中心一定可以站）
     const start = this.dungeon.startRoom;
     this.player.reset(start.centerX, start.centerY);
@@ -237,6 +267,35 @@ export class World implements IWorld {
     this.fog.update(this.dungeon, this.player.x, this.player.y);
     this.camera.snapTo(this.player.x, this.player.y);
     this.events.emit('floor:enter', { floor });
+  }
+
+  /** 在普通房间里按种子随机放置地刺陷阱（位置固定可复现，不压住神龛与门） */
+  private placeTraps(_floor: number, flags: FloorFlags | undefined, eventRoomId: number): void {
+    const rng = new RNG(hashInt(this.seed, this.floor * 613 + 0x74726170));
+    const rooms = this.dungeon.rooms.filter((r) => r.type === RoomType.Normal && r.id !== eventRoomId);
+    if (rooms.length === 0) return;
+    const total = 2 + this.floor;
+    const placed: { x: number; y: number }[] = [];
+    for (let i = 0; i < total; i++) {
+      const room = rng.pick(rooms);
+      for (let t = 0; t < 12; t++) {
+        const pt = this.dungeon.randomFloorPoint(room, rng, 3);
+        if (!pt) break;
+        if (distSq(pt.x, pt.y, room.centerX, room.centerY) < 24 * 24) continue;
+        let clash = false;
+        for (let k = 0; k < placed.length; k++) {
+          if (distSq(pt.x, pt.y, placed[k].x, placed[k].y) < 20 * 20) {
+            clash = true;
+            break;
+          }
+        }
+        if (clash) continue;
+        placed.push(pt);
+        this.addInteractable(new SpikeTrap(this, pt.x, pt.y, rng.range(0, 3)));
+        break;
+      }
+    }
+    void flags;
   }
 
   /** 一个逻辑步。更新顺序见 docs/ARCHITECTURE.md 3.2。 */
@@ -353,6 +412,7 @@ export class World implements IWorld {
     for (const it of this.interactables) {
       if ('opened' in it && (it as IChest).opened) openedChests.push((it as IChest).uid);
       else if ('entry' in it && (it as IShopStand).entry.sold) soldShop.push((it as IShopStand).uid);
+      else if ('used' in it && (it as EventShrine).used) openedChests.push((it as EventShrine).uid);
     }
     const combatRooms = (r: IRoom): boolean => r.type === RoomType.Normal || r.type === RoomType.Elite || r.type === RoomType.Boss;
     return {

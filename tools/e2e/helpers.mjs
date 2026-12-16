@@ -12,7 +12,8 @@ export const info = (page) =>
 export const enterRoom = (page, type, boost = {}) =>
   page.eval(`(() => {
     const w = window.__abyss.world;
-    const r = w.dungeon.rooms.find((r) => r.type === ${type});
+    // 优先选还没清理的战斗房间（事件房也是普通类型，但 cleared = true 且没有怪物）
+    const r = w.dungeon.rooms.find((r) => r.type === ${type} && !r.cleared) || w.dungeon.rooms.find((r) => r.type === ${type});
     const pt = w.dungeon.randomFloorPoint(r, w.rng, 4) || { x: r.centerX, y: r.centerY };
     w.player.reset(pt.x, pt.y);
     ${boost.maxHp ? `w.player.base.maxHp = ${boost.maxHp}; w.player.stats.maxHp = ${boost.maxHp}; w.player.hp = ${boost.maxHp};` : ''}

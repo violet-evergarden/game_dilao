@@ -200,6 +200,12 @@ const RECIPES: Record<SfxName, Recipe> = {
     a.tone(t, 'square', 880 * k, 880 * k, 0.06, 0.16, v);
     a.tone(t + 0.1, 'square', 880 * k, 880 * k, 0.06, 0.16, v);
   },
+  // 剑气斩：呼啸的风声 + 上扬的剑鸣
+  wave: (a, t, k, v) => {
+    a.noise(t, 'bandpass', 800 * k, 2800 * k, 0.24, 0.32, v);
+    a.tone(t, 'triangle', 420 * k, 900 * k, 0.22, 0.22, v);
+    a.tone(t + 0.04, 'square', 660 * k, 1320 * k, 0.16, 0.1, v);
+  },
 };
 
 export class AudioSystem implements IAudioSystem {
@@ -213,6 +219,8 @@ export class AudioSystem implements IAudioSystem {
   private musicVol = 0.5;
   private readonly lastPlay = new Map<SfxName, number>();
 
+  /** 地牢环境音床（低频风声循环），跟随音乐音量 */
+  private ambientSrc: AudioBufferSourceNode | null = null;
   private track: MusicTrack = 'none';
   private timer: ReturnType<typeof setInterval> | null = null;
   private nextStepTime = 0;
@@ -250,6 +258,7 @@ export class AudioSystem implements IAudioSystem {
         this.ctx = ctx;
         this.noiseBuf = this.makeNoise(ctx);
         this.applyVolumes();
+        this.startAmbient();
         if (this.track !== 'none') this.startSequencer();
       } catch {
         // 不支持 Web Audio：保持静音，游戏照常运行
@@ -340,6 +349,30 @@ export class AudioSystem implements IAudioSystem {
   // ------------------------------------------------------------
   // 内部
   // ------------------------------------------------------------
+
+  /** 启动地牢环境音：低通滤波后的噪声循环，音量很低，营造空旷地牢的氛围 */
+  private startAmbient(): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.musicBus || this.ambientSrc) return;
+    try {
+      const src = ctx.createBufferSource();
+      src.buffer = this.makeNoise(ctx);
+      src.loop = true;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 170;
+      filter.Q.value = 0.7;
+      const gain = ctx.createGain();
+      gain.gain.value = 0.22;
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.musicBus);
+      src.start();
+      this.ambientSrc = src;
+    } catch {
+      // 环境音失败不影响游戏
+    }
+  }
 
   private makeNoise(ctx: AudioContext): AudioBuffer {
     const len = ctx.sampleRate;

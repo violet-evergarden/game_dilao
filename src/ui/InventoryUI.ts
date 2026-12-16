@@ -10,6 +10,7 @@ import { UPGRADE_BY_ID } from '../data/upgrades';
 import { WEAPON_DEFS } from '../data/weapons';
 import { fmt } from '../core/math';
 import { describeMods } from '../items/Equipment';
+import { getActiveResonances } from '../items/ItemSystem';
 import { Palette, UI_COLORS } from '../renderer/Palette';
 import { PixelFont } from '../renderer/PixelFont';
 import { PixelRenderer } from '../renderer/PixelRenderer';
@@ -197,6 +198,16 @@ export class InventoryUI implements IScreen {
       text(ctx, left[i][1], ax + 94, ly, { align: 'right' });
       text(ctx, right[i][0], ax + 112, ly, { color: UI_COLORS.textDim });
       text(ctx, right[i][1], ax + 222, ly, { align: 'right' });
+    }
+    // 流派共鸣：某个标签的道具凑够件数时激活额外加成
+    const res = getActiveResonances(w.items.items);
+    if (res.length > 0) {
+      text(ctx, '共鸣', ax, Y + 160, { color: UI_COLORS.textDim });
+      let rx = ax + 30;
+      for (let i = 0; i < res.length && i < 4; i++) {
+        text(ctx, res[i].name.replace('共鸣', ''), rx, Y + 160, { color: UI_COLORS.accent });
+        rx += res[i].name.length * 12 - 4;
+      }
     }
 
     // 当前武器面板

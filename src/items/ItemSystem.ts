@@ -6,6 +6,7 @@ import type {
   AttackInfo,
   DamageInfo,
   EquipSlot,
+  ItemTag,
   EquipmentInstance,
   IEnemy,
   IEntity,
@@ -22,6 +23,39 @@ import { ITEM_BY_ID } from '../data/items';
 import { ITEM_HOOKS, attachItemEffectListeners } from './ItemEffects';
 
 type ModSum = Record<keyof StatMods, number>;
+
+/** 流派共鸣：某标签的道具总层数达到要求时激活的额外加成 */
+export interface ResonanceDef {
+  id: string;
+  name: string;
+  tag: ItemTag;
+  /** 需要该标签的道具总层数 */
+  need: number;
+  desc: string;
+}
+
+export const RESONANCES: ResonanceDef[] = [
+  { id: 'fire', name: '烈焰共鸣', tag: 'fire', need: 3, desc: '灼烧伤害 +30%' },
+  { id: 'frost', name: '寒冰共鸣', tag: 'frost', need: 2, desc: '减速效果 +15%' },
+  { id: 'haste', name: '疾风共鸣', tag: 'haste', need: 2, desc: '攻击速度额外 +8%' },
+  { id: 'guard', name: '守护共鸣', tag: 'guard', need: 2, desc: '防御力额外 +2' },
+  { id: 'crit', name: '锐眼共鸣', tag: 'crit', need: 3, desc: '暴击率额外 +5%' },
+];
+
+/** 统计拥有道具在某个标签上的总层数 */
+export function tagCount(items: readonly ItemStack[], tag: ItemTag): number {
+  let n = 0;
+  for (let i = 0; i < items.length; i++) {
+    const def = ITEM_BY_ID[items[i].id];
+    if (def && def.tags.indexOf(tag) >= 0) n += items[i].count;
+  }
+  return n;
+}
+
+/** 当前已激活的流派共鸣（纯函数，背包界面与物品系统共用） */
+export function getActiveResonances(items: readonly ItemStack[]): ResonanceDef[] {
+  return RESONANCES.filter((r) => tagCount(items, r.tag) >= r.need);
+}
 
 /** 反弹伤害判定距离（像素） */
 const THORNS_RANGE = 80;
@@ -81,6 +115,7 @@ export class ItemSystem implements IItemSystem {
         break;
       }
     }
+    const before = getActiveResonances(this.items);
     if (stack) {
       if (stack.count >= def.maxStacks) return false;
       stack.count += 1;
@@ -91,6 +126,14 @@ export class ItemSystem implements IItemSystem {
     }
     this.recompute();
     this.world.events.emit('item:acquired', { itemId: id });
+    // 新激活的流派共鸣给出提示
+    const after = getActiveResonances(this.items);
+    for (let i = 0; i < after.length; i++) {
+      if (before.indexOf(after[i]) < 0) {
+        this.world.events.emit('ui:toast', { text: `激活${after[i].name}：${after[i].desc}`, color: '#ffd24a' });
+        this.world.audio.play('levelup');
+      }
+    }
     return true;
   }
 
@@ -259,6 +302,14 @@ export class ItemSystem implements IItemSystem {
       goldBonus: base.goldBonus + sum.goldBonus / 100,
       regen: base.regen + sum.regen,
     };
+    // 流派共鸣的属性加成（攻速 / 防御 / 暴击率）
+    const active = getActiveResonances(this.items);
+    for (let i = 0; i < active.length; i++) {
+      const id = active[i].id;
+      if (id === 'haste') next.attackSpeed = Math.min(3, next.attackSpeed * 1.08);
+      else if (id === 'guard') next.defense = Math.min(30, next.defense + 2);
+      else if (id === 'crit') next.critRate = Math.min(0.75, next.critRate + 0.05);
+    }
     Object.assign(player.stats, next);
     if (player.hp > next.maxHp) player.hp = next.maxHp;
   }
@@ -313,6 +364,13 @@ export class ItemSystem implements IItemSystem {
       if (stack.count <= 0) continue;
       const hook = ITEM_HOOKS[stack.id];
       if (hook?.attack) hook.attack(this.world, info);
+    }
+    // 流派共鸣的异常状态加成
+    const active = getActiveResonances(this.items);
+    for (let i = 0; i < active.length; i++) {
+      const id = active[i].id;
+      if (id === 'fire' && info.burnDps > 0) info.burnDps *= 1.3;
+      else if (id === 'frost' && info.slowPct > 0) info.slowPct = Math.min(0.6, info.slowPct + 0.15);
     }
   }
 

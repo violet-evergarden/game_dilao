@@ -560,3 +560,23 @@ menu ──新游戏/继续──▶ playing ◀──▶ paused
 - 每完成一个任务必须实际运行 `npm run typecheck`（涉及逻辑的还要 `npm test`），并如实报告结果。
 - 单元测试只测纯逻辑（地牢生成、碰撞、伤害、掉落、升级、存档、迷雾、道具效果），不依赖 DOM 与 Canvas。
 - 调试：开发模式下把 `game` 挂到 `window.__abyss`，便于自动化测试读取状态。
+
+## 16. 品质升级（2026-12 全面优化批次）
+
+### 16.1 画面与环境
+- **动态光照**：`Renderer.drawLighting` 在 160×90（1/4 分辨率）离屏画布上铺一层地牢夜色（`AMBIENT_DARK = 0.46`），再用 `destination-out` 径向渐变挖出光源：玩家（半径 78，呼吸闪烁，蓄力时更亮）、可见火把（半径 46，摇曳）、传送门（紫色微光）。光源画布按 4 倍最近邻放大叠到逻辑画布，保持像素块状衰减。
+- **漂浮尘埃**：`Renderer.drawDust` 每帧绘制 22 个确定性轨迹的 1 像素尘埃，低成本环境动画。
+- **Boss 血条阶段刻度**：血条上按 `BossDef.phases[i].hpThreshold` 画出阶段切换刻度线。
+- **音效**：新增 `wave`（剑气斩：风声 + 上扬剑鸣）；`AudioSystem.startAmbient` 在解锁后启动低频风声环境音床（噪声 → 170Hz 低通 → 接到音乐总线，跟随音乐音量）。
+
+### 16.2 新玩法内容
+- **地刺陷阱 `items/SpikeTrap.ts`**：不可交互的 `IInteractable`，周期 3 秒（安全 2.0s → 预警 0.45s 闪烁 → 出刺 0.55s），各陷阱相位错开；出刺瞬间对站在上面的玩家造成 `2 + floor(floor/2)` 点伤害（`hazard`，走无敌帧）。`World.placeTraps` 用种子确定性放置：每层 `2 + 层数` 个，只放在普通房间（避开事件房、门内 3 格与房间中心）。
+- **事件房 `items/EventShrine.ts`**：每层从普通房间按种子选一间作为事件房（不刷怪、`cleared = true`），中心放一个神龛，四种之一：
+  - `spring` 治愈泉水：回复 40% 最大生命（满血不消耗）
+  - `altar` 恶魔祭坛：献祭 3 点生命换一个随机被动道具（生命 ≤ 3 时拒绝）
+  - `cup` 命运圣杯：花 20 金币，35% 道具 / 25% 装备 / 20% +45 金币 / 20% 落空
+  - `forge` 锻造台：花 30 金币把当前武器 `mods.attackPct += 10`
+  使用状态存进存档 `openedChests`（uid：`${floor}-${roomId}-ev`）。
+- **永久成长 `systems/MetaProgress.ts` + `ui/MetaUI.ts`**：每次冒险结算按 `max(1, 层数×2 + ⌊击杀/4⌋ + 通关?12:0)` 发放「灵魂结晶」；主菜单「灵魂祭坛」里用结晶购买跨局保留的永久强化（体魄 +2 生命 / 力量 +5% 攻击 / 财富 +15 初始金币 / 幸运 +1 / 再生 +0.15/秒，各有等级上限与递增价格）。数据存 `abyss-dungeon:meta`；新开一局时 `World.newGame` 调用 `meta.applyTo(this)` 后 `items.recompute()`。单局成长（等级/装备/道具/强化）仍每局重置。
+- **流派共鸣 `ItemSystem.RESONANCES`**：按道具标签累计层数（`tagCount`），达到门槛激活：烈焰（fire≥3，灼烧 +30%）、寒冰（frost≥2，减速 +15%）、疾风（haste≥2，攻速 +8%）、守护（guard≥2，防御 +2）、锐眼（crit≥3，暴击率 +5%）。属性类在 `recompute()` 里生效，异常状态类在 `dispatchAttack()` 末尾生效；背包属性面板会列出当前已激活的共鸣；新激活时弹出提示。
+- **新增精灵**：`eventSprites.ts`（`event_spring` / `event_altar` / `event_cup` / `event_forge`，16×16）。

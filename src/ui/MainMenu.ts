@@ -19,11 +19,12 @@ export class MainMenu implements IScreen {
   private readonly list: MenuList;
   private readonly anims: AnimState[] = ACTORS.map(() => ({ name: 'idle', frame: 0, t: 0, done: false }));
   private bestText = '';
+  private soulsText = '';
   private hasSave = false;
 
   constructor(private readonly world: IWorld, private readonly input: IInput) {
     this.list = new MenuList(world);
-    this.list.layout(230, 150, 180, 26, 6);
+    this.list.layout(230, 138, 180, 24, 5);
   }
 
   onShow(): void {
@@ -31,9 +32,11 @@ export class MainMenu implements IScreen {
     this.hasSave = save.hasSave();
     const best = save.readBest();
     this.bestText = best.floor > 0 ? `最佳纪录：第 ${best.floor} 层 · Lv${best.level} · 击杀 ${best.kills}${best.victory ? ' · 已通关' : ''}` : '尚无纪录';
+    this.soulsText = `灵魂结晶：${this.world.meta.read().souls}`;
     this.list.setItems([
       { label: '继续冒险', disabled: !this.hasSave, action: () => this.world.events.emit('cmd:continue') },
       { label: '新的冒险', action: () => this.world.events.emit('cmd:newGame') },
+      { label: '灵魂祭坛', action: () => this.world.events.emit('cmd:meta') },
       { label: '游戏设置', action: () => this.world.events.emit('cmd:settings') },
       { label: '操作说明', action: () => this.world.events.emit('cmd:help') },
     ]);
@@ -83,7 +86,8 @@ export class MainMenu implements IScreen {
 
     this.list.run(ctx, this.input);
 
-    text(ctx, this.bestText, LOGICAL_W / 2, 342, { align: 'center', color: UI_COLORS.textDim });
+    text(ctx, this.bestText, LOGICAL_W / 2, 330, { align: 'center', color: UI_COLORS.textDim });
+    text(ctx, this.soulsText, LOGICAL_W / 2, 344, { align: 'center', color: Palette.purple5 });
     if (this.input.isTouch) text(ctx, '点击按钮开始', LOGICAL_W / 2, 128, { align: 'center', color: Palette.gray2 });
   }
 }

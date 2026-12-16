@@ -437,7 +437,8 @@ describe('ItemSystem 钩子与道具效果', () => {
       give(items, 'hot_blood', 1);
       const info2 = attackInfo();
       items.hooks.attack(info2);
-      expect(info2.burnDps).toBe(8);
+      // 火焰核心 ×2 + 炽热之血 ×1 = 火焰标签 3 层，激活烈焰共鸣（灼烧 +30%）：8 × 1.3 = 10.4
+      expect(info2.burnDps).toBeCloseTo(10.4, 5);
     }
     {
       // 获得顺序相反：炽热之血先于火焰核心时不翻倍
@@ -458,7 +459,8 @@ describe('ItemSystem 钩子与道具效果', () => {
       give(items, 'frost_rune', 1);
       info = attackInfo();
       items.hooks.attack(info);
-      expect(info.slowPct).toBe(0.45);
+      // 寒冰符文 ×2 = 冰霜标签 2 层，激活寒冰共鸣（减速 +15%）：0.45 + 0.15 = 0.6
+      expect(info.slowPct).toBeCloseTo(0.6, 5);
       expect(info.slowTime).toBe(2);
     }
     {

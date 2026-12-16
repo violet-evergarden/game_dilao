@@ -1,0 +1,103 @@
+/**
+ * 灵魂祭坛（永久成长界面）：用冒险获得的灵魂结晶购买跨局保留的永久强化。
+ * 主菜单点「灵魂祭坛」打开；点击「升级」按钮或按回车购买选中项，Esc / 返回关闭。
+ */
+import { LOGICAL_H, LOGICAL_W } from '../core/contracts';
+import type { IInput, IScreen, IWorld } from '../core/contracts';
+import { META_UPGRADES } from '../systems/MetaProgress';
+import { Palette, UI_COLORS } from '../renderer/Palette';
+import { button, dim, hit, panel, pointer, text } from './UIKit';
+
+const PANEL_W = 420;
+const PANEL_H = 288;
+const ROW_H = 34;
+const LIST_X = 24;
+const LIST_Y = 58;
+const BTN_W = 92;
+const BTN_H = 22;
+
+export class MetaUI implements IScreen {
+  private hover = -1;
+  private cursor = 0;
+
+  constructor(private readonly world: IWorld, private readonly input: IInput) {}
+
+  update(): void {}
+
+  render(ctx: CanvasRenderingContext2D): void {
+    const meta = this.world.meta;
+    const data = meta.read();
+    const ptr = pointer(this.input);
+    const st = this.input.state;
+    const px = Math.floor((LOGICAL_W - PANEL_W) / 2);
+    const py = Math.floor((LOGICAL_H - PANEL_H) / 2);
+
+    dim(ctx, 0.62);
+    panel(ctx, px, py, PANEL_W, PANEL_H);
+    text(ctx, '灵魂祭坛', px + 16, py + 10, { color: UI_COLORS.accent, scale: 2 });
+    // 拥有的灵魂结晶
+    const soulText = String(data.souls);
+    text(ctx, soulText, px + PANEL_W - 16, py + 14, { align: 'right', color: Palette.purple5 });
+    this.world.sprites.draw(ctx, 'ui_star', px + PANEL_W - 22 - soulText.length * 8, py + 20);
+    text(ctx, '永久强化：新开一局时自动生效，冒险结束获得灵魂结晶', px + 16, py + 36, { color: Palette.gray3 });
+
+    this.hover = -1;
+    for (let i = 0; i < META_UPGRADES.length; i++) {
+      const u = META_UPGRADES[i];
+      const lv = data.levels[u.id] ?? 0;
+      const rowY = py + LIST_Y + i * ROW_H;
+      const inside = hit(ptr, px + LIST_X, rowY, PANEL_W - LIST_X * 2, ROW_H - 4);
+      if (inside) this.hover = i;
+      const active = i === this.hover || i === this.cursor;
+      panel(ctx, px + LIST_X, rowY, PANEL_W - LIST_X * 2, ROW_H - 4, {
+        fill: active ? Palette.gray1 : Palette.dark,
+        border: active ? UI_COLORS.accent : Palette.gray1,
+        innerLine: false,
+      });
+      this.world.sprites.draw(ctx, u.icon, px + LIST_X + 16, rowY + 14);
+      text(ctx, u.name, px + LIST_X + 32, rowY + 4, { color: UI_COLORS.text });
+      // 等级圆点
+      for (let k = 0; k < u.maxLevel; k++) {
+        const dotX = px + LIST_X + 72 + k * 7;
+        if (k < lv) this.world.sprites.draw(ctx, 'ui_star', dotX, rowY + 10);
+        else {
+          ctx.fillStyle = Palette.gray1;
+          ctx.fillRect(dotX - 1, rowY + 8, 3, 3);
+        }
+      }
+      text(ctx, u.desc, px + LIST_X + 32, rowY + 17, { color: Palette.gray3 });
+
+      // 右侧：价格与升级按钮
+      const cost = meta.nextCost(u.id);
+      const bx = px + PANEL_W - LIST_X - BTN_W - 4;
+      if (cost === null) {
+        text(ctx, '已满级', bx + BTN_W / 2, rowY + 9, { align: 'center', color: Palette.gray2 });
+      } else {
+        const can = data.souls >= cost;
+        text(ctx, `${cost}`, bx - 8, rowY + 9, { align: 'right', color: can ? Palette.purple5 : Palette.red3 });
+        if (button(ctx, ptr, bx, rowY + 4, BTN_W, BTN_H, '升级', { disabled: !can, selected: can })) {
+          this.buy(u.id);
+        }
+      }
+    }
+
+    // 底部提示与返回
+    text(ctx, '↑↓ 选择 · 回车升级 · Esc 返回', px + 24, py + PANEL_H - 28, { color: Palette.gray2 });
+    if (button(ctx, ptr, px + PANEL_W - 104, py + PANEL_H - 32, 84, 24, '返回') || st.cancel) {
+      this.world.events.emit('cmd:back');
+      return;
+    }
+    if (st.up) this.cursor = (this.cursor + META_UPGRADES.length - 1) % META_UPGRADES.length;
+    if (st.down) this.cursor = (this.cursor + 1) % META_UPGRADES.length;
+    if (st.confirm) {
+      const u = META_UPGRADES[this.cursor];
+      if (u) this.buy(u.id);
+    }
+  }
+
+  private buy(id: string): void {
+    const meta = this.world.meta;
+    if (meta.buy(id)) this.world.audio.play('levelup');
+    else this.world.audio.play('deny');
+  }
+}
