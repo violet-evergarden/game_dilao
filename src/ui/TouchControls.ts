@@ -24,6 +24,7 @@ const BUTTON_ICONS = {
   dodge: 'ui_dodge',
   interact: 'ui_interact',
   swap: 'ui_swap',
+  skill: 'skill_wave',
   pause: 'ui_pause',
 } as const;
 
@@ -33,6 +34,7 @@ const BUTTON_ICON_SCALE = {
   dodge: 2,
   interact: 2,
   swap: 2,
+  skill: 1,
   pause: 2,
 } as const;
 

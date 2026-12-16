@@ -10,6 +10,7 @@ import type {
   IWorld,
   PlayerStats,
 } from '../core/contracts';
+import { SWORD_WAVE_COOLDOWN, SWORD_WAVE_MAX_CHARGE } from '../core/contracts';
 import { approach } from '../core/math';
 import { Entity } from './Entity';
 
@@ -17,6 +18,7 @@ import { Entity } from './Entity';
 // 玩家常量
 // ============================================================
 
+const SKILL_COOLDOWN = SWORD_WAVE_COOLDOWN;
 const DODGE_DURATION = 0.2;
 const DODGE_SPEED = 210;
 const DODGE_COOLDOWN = 0.8;
@@ -32,6 +34,9 @@ const AUTO_AIM_RANGE = 110;
 const XP_TO_NEXT = 18;
 /** 攻击后武器保持瞄准姿态的时间（秒） */
 const ATTACK_POSE_TIME = 0.25;
+/** 剑气斩蓄力粒子颜色 */
+const CHARGE_COLOR = '#8ee8d0';
+const CHARGE_COLOR_FULL = '#ffd24a';
 
 /** 基础属性初始值（ARCHITECTURE 8.1） */
 const BASE_STATS: PlayerStats = {
@@ -73,6 +78,12 @@ export class Player extends Entity implements IPlayer {
   aimAngle = 0;
   weaponAngle = 0;
   attackPose = 0;
+  /** 剑气斩：是否正在蓄力 */
+  charging = false;
+  /** 剑气斩：已蓄力时间（秒） */
+  chargeTime = 0;
+  /** 剑气斩：剩余冷却（秒） */
+  skillCooldown = 0;
   dead = false;
 
   private readonly world: IWorld;
@@ -103,6 +114,10 @@ export class Player extends Entity implements IPlayer {
     return DODGE_COOLDOWN;
   }
 
+  get skillCooldownMax(): number {
+    return SKILL_COOLDOWN;
+  }
+
   /** 新开一局：属性、等级、金币、装备全部回到初始状态 */
   resetProgress(): void {
     this.base = { ...BASE_STATS };
@@ -117,6 +132,9 @@ export class Player extends Entity implements IPlayer {
     this.accessories = [null, null];
     this.upgrades = {};
     this.shield = 0;
+    this.charging = false;
+    this.chargeTime = 0;
+    this.skillCooldown = 0;
     this.dead = false;
     this.alive = true;
     this.regenAcc = 0;
@@ -139,6 +157,7 @@ export class Player extends Entity implements IPlayer {
     if (this.dodgeCooldown > 0) this.dodgeCooldown = Math.max(0, this.dodgeCooldown - dt);
     if (this.flash > 0) this.flash = Math.max(0, this.flash - dt);
     if (this.attackPose > 0) this.attackPose = Math.max(0, this.attackPose - dt);
+    if (this.skillCooldown > 0) this.skillCooldown = Math.max(0, this.skillCooldown - dt);
 
     // 2. 输入移动向量（长度 > 1 时归一化）
     const state = this.world.input.state;
@@ -217,6 +236,31 @@ export class Player extends Entity implements IPlayer {
     // 6. 攻击（闪避中不能攻击）
     if (state.attack && !dodgingThisFrame) {
       this.world.weapons.tryAttack();
+    }
+
+    // 6b. 剑气斩（Q）：按住蓄力，松开沿攻击方向释放；最多蓄力 3 秒，蓄得越久打得越远、伤害越高
+    if (!this.charging && state.skillDown && this.skillCooldown <= 0) {
+      this.charging = true;
+      this.chargeTime = 0;
+    }
+    if (this.charging) {
+      if (state.skillHeld) {
+        this.chargeTime = Math.min(SWORD_WAVE_MAX_CHARGE, this.chargeTime + dt);
+        // 蓄力时周身冒出光点（蓄满后变成金色）
+        if (this.world.time.frame % 5 === 0) {
+          const t = this.chargeTime / SWORD_WAVE_MAX_CHARGE;
+          const a = this.chargeTime * 4.2 + this.y * 0.02;
+          const rr = 13 + t * 10;
+          this.world.fx.trail(this.x + Math.cos(a) * rr, this.y + Math.sin(a) * rr, t >= 1 ? CHARGE_COLOR_FULL : CHARGE_COLOR);
+        }
+      }
+      if (state.skillUp || !state.skillHeld) {
+        const charge = this.chargeTime;
+        this.charging = false;
+        this.chargeTime = 0;
+        this.skillCooldown = SKILL_COOLDOWN;
+        this.world.weapons.castSwordWave(charge);
+      }
     }
 
     // 7. 交互与切换武器
@@ -323,6 +367,9 @@ export class Player extends Entity implements IPlayer {
     this.invuln = 0;
     this.flash = 0;
     this.attackPose = 0;
+    this.charging = false;
+    this.chargeTime = 0;
+    this.skillCooldown = 0;
   }
 
   /** 根据瞄准模式计算 aimAngle */

@@ -776,6 +776,7 @@ function makeProjectile(id: number, x: number, y: number, sprite: string, facing
     armorPen: 0,
     from: null,
     hitIds: [],
+    scale: 1,
     lob: false,
     reset: () => undefined,
     update: () => undefined,

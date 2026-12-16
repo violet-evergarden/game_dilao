@@ -15,8 +15,9 @@ const PC: [string, string][] = [
   ['鼠标', '瞄准'],
   ['左键', '攻击'],
   ['空格', '闪避'],
+  ['Q', '剑气斩（按住蓄力）'],
+  ['R', '切换武器'],
   ['E', '交互'],
-  ['Q', '切换武器'],
   ['Tab', '地图'],
   ['I', '背包'],
   ['Esc', '暂停'],
@@ -28,10 +29,11 @@ const MOBILE: [string, string][] = [
   ['靴子', '闪避'],
   ['手', '交互'],
   ['双箭头', '切换武器'],
+  ['月牙', '剑气斩（按住蓄力）'],
   ['右上角', '暂停'],
 ];
 
-const TIPS = ['清空房间里的怪物，门才会打开', '红色区域是技能预警，及时躲开', '走进战斗房间后门会锁上'];
+const TIPS = ['清空房间里的怪物，门才会打开', '红色区域是技能预警，及时躲开', '按 Q 按住蓄力、松开释放剑气斩'];
 
 export class HelpScreen implements IScreen {
   constructor(private readonly world: IWorld, private readonly input: IInput) {}
@@ -53,14 +55,14 @@ export class HelpScreen implements IScreen {
       text(ctx, PC[i][1], x + 84, y + 68 + i * ROW_H, { color: UI_COLORS.textDim });
     }
 
-    text(ctx, '手机', x + 216, y + 50, { color: UI_COLORS.text });
+    text(ctx, '手机', x + 240, y + 50, { color: UI_COLORS.text });
     for (let i = 0; i < MOBILE.length; i++) {
-      text(ctx, MOBILE[i][0], x + 216, y + 68 + i * ROW_H, { color: UI_COLORS.accent });
-      text(ctx, MOBILE[i][1], x + 276, y + 68 + i * ROW_H, { color: UI_COLORS.textDim });
+      text(ctx, MOBILE[i][0], x + 240, y + 68 + i * ROW_H, { color: UI_COLORS.accent });
+      text(ctx, MOBILE[i][1], x + 290, y + 68 + i * ROW_H, { color: UI_COLORS.textDim });
     }
 
     for (let i = 0; i < TIPS.length; i++) {
-      text(ctx, TIPS[i], x + 216, y + 190 + i * ROW_H, { color: Palette.gray3 });
+      text(ctx, TIPS[i], x + 216, y + 214 + i * ROW_H, { color: Palette.gray3 });
     }
 
     if (button(ctx, p, x + PANEL_W - 78, y + 10, 64, 20, '返回') || this.input.state.cancel) this.world.events.emit('cmd:back');

@@ -224,7 +224,20 @@ function abyssProj(): SpriteDef {
   return fromGrid('proj_abyss', g, 4, 4);
 }
 
+/** 剑气斩的月牙剑气（8×8，朝右；飞行时按蓄力大小放大 2～4 倍） */
+const PROJ_WAVE = [
+  '..000...',
+  '.0uuu0..',
+  '0uuUUu0.',
+  '0uUUUu0.',
+  '0uUUUu0.',
+  '0uuUUu0.',
+  '.0uuu0..',
+  '..000...',
+];
+
 export const WEAPON_SPRITES: SpriteDef[] = [
+  { key: 'proj_wave', rows: PROJ_WAVE },
   shortsword(),
   longsword(),
   BOW,

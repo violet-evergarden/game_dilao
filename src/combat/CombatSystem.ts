@@ -29,6 +29,7 @@ const TRAIL_COLORS: Record<string, string> = {
   proj_bone: '#f2f0e6',
   proj_slime: '#8fd65a',
   proj_abyss: '#b07cf0',
+  proj_wave: '#8ee8d0',
 };
 
 /** 投影物飞到尽头时的小爆裂（无爆炸半径的子弹） */
@@ -40,6 +41,7 @@ const IMPACT_BURST: Record<string, FxKind> = {
   proj_bone: 'spark',
   proj_slime: 'poison',
   proj_abyss: 'magic',
+  proj_wave: 'magic',
 };
 
 /** 敌人是否可以被攻击（存活且不在死亡动画中）。用函数而不是内联判断，避免类型收窄导致误报。 */

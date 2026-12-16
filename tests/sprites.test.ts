@@ -55,11 +55,11 @@ const REQUIRED: Record<string, string[]> = {
   bossSprites: ['boss_slime', 'boss_bone', 'boss_abyss'],
   weaponSprites: [
     'wpn_shortsword', 'wpn_longsword', 'wpn_bow', 'wpn_staff', 'wpn_fire',
-    'proj_arrow', 'proj_bolt', 'proj_fire', 'proj_enemy', 'proj_bone', 'proj_slime', 'proj_abyss',
+    'proj_arrow', 'proj_bolt', 'proj_fire', 'proj_enemy', 'proj_bone', 'proj_slime', 'proj_abyss', 'proj_wave',
   ],
   itemSprites: ITEM_IDS.map((id) => `item_${id}`),
   equipmentSprites: EQUIP_IDS.map((id) => `eq_${id}`),
-  skillSprites: ['skill_attack', 'skill_dodge', 'skill_swap', 'skill_interact'],
+  skillSprites: ['skill_attack', 'skill_dodge', 'skill_swap', 'skill_interact', 'skill_wave'],
 };
 
 /** 模块名 → 允许的 key 前缀 */

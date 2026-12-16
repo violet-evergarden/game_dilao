@@ -6,7 +6,7 @@
  * 渲染循环内不创建临时对象：实体排序使用复用的数组与稳定的插入排序。
  */
 import type { IEntity, IRenderer, IWorld } from '../core/contracts';
-import { Fog, LOGICAL_H, LOGICAL_W, TILE, TileType } from '../core/contracts';
+import { Fog, LOGICAL_H, LOGICAL_W, SWORD_WAVE_MAX_CHARGE, TILE, TileType } from '../core/contracts';
 import { PixelRenderer } from './PixelRenderer';
 
 /** 装饰编号 1..10 对应的精灵 key（编号 20 是火把，单独处理）。 */
@@ -337,6 +337,16 @@ export class Renderer implements IRenderer {
       return;
     }
 
+    // 剑气斩蓄力指示：人物周围的光环 + 顺时针进度弧（蓄满变金色并多一圈）
+    if (e === world.player && world.player.charging) {
+      const t = Math.max(0, Math.min(1, world.player.chargeTime / SWORD_WAVE_MAX_CHARGE));
+      const col = t >= 1 ? '#ffd24a' : t >= 0.6 ? '#ffe9a0' : '#8ee8d0';
+      const cr = 12 + Math.round(t * 8);
+      PixelRenderer.circle(this.ctx, rx, ry, cr, col, false);
+      PixelRenderer.arc(this.ctx, rx, ry, cr + 2, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0.03, t), col, 2);
+      if (t >= 1) PixelRenderer.circle(this.ctx, rx, ry, cr + 4, '#fff0a0', false);
+    }
+
     // 玩家闪避时在身后留两道残影
     const flipX = Math.cos(e.facing) < 0;
     if (e === world.player && world.player.dodgeTime > 0) {
@@ -398,7 +408,7 @@ export class Renderer implements IRenderer {
     for (const p of world.projectiles) {
       const rx = Math.round(p.px + (p.x - p.px) * alpha);
       const ry = Math.round(p.py + (p.y - p.py) * alpha);
-      world.sprites.draw(this.ctx, p.sprite, rx, ry, { rotation: p.facing, alpha: p.alpha });
+      world.sprites.draw(this.ctx, p.sprite, rx, ry, { rotation: p.facing, alpha: p.alpha, scale: Math.max(1, Math.round(p.scale)) });
     }
   }
 

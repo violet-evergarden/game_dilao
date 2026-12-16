@@ -4,6 +4,7 @@
  * - skill_dodge    闪避（青色疾冲双箭头）
  * - skill_swap     切换武器（青色与金色循环箭头）
  * - skill_interact 交互（伸出的手）
+ * - skill_wave     剑气斩（青白色月牙剑气）
  */
 import type { SpriteDef } from '../../core/contracts';
 import { PixelGrid } from '../PixelGrid';
@@ -80,9 +81,29 @@ function buildSwap(): string[] {
   return g.rows();
 }
 
+const SKILL_WAVE = [
+  '.....0000.......',
+  '...00UUUU00.....',
+  '..0UUUUUUUU0....',
+  '.0UUU000UUUU0...',
+  '.0UU0...0UUUU0..',
+  '.0UU0....0UUxW0.',
+  '.0UU0....0UUxW0.',
+  '.0UU0....0UUxW0.',
+  '.0UU0....0UUxW0.',
+  '.0UU0....0UUxW0.',
+  '.0UU0...0UUUU0..',
+  '.0UUU000UUUU0...',
+  '..0UUUUUUUU0....',
+  '...00UUUU00.....',
+  '.....0000.......',
+  '................',
+];
+
 export const SKILL_SPRITES: SpriteDef[] = [
   { key: 'skill_attack', rows: SKILL_ATTACK },
   { key: 'skill_dodge', rows: SKILL_DODGE },
   { key: 'skill_swap', rows: buildSwap() },
   { key: 'skill_interact', rows: SKILL_INTERACT },
+  { key: 'skill_wave', rows: SKILL_WAVE },
 ];

@@ -8,6 +8,8 @@ import { distSq } from './math';
 import { JOYSTICK, TOUCH_BUTTONS } from './touchLayout';
 
 type EdgeKey =
+  | 'skillDown'
+  | 'skillUp'
   | 'dodge'
   | 'interact'
   | 'swap'
@@ -24,6 +26,8 @@ type EdgeKey =
   | 'pointerReleased';
 
 const EDGE_KEYS: readonly EdgeKey[] = [
+  'skillDown',
+  'skillUp',
   'dodge',
   'interact',
   'swap',
@@ -43,7 +47,7 @@ const EDGE_KEYS: readonly EdgeKey[] = [
 type ButtonName = keyof typeof TOUCH_BUTTONS;
 
 /** 触摸按键命中顺序（按 TOUCH_BUTTONS 声明顺序） */
-const BUTTON_ORDER: readonly ButtonName[] = ['attack', 'dodge', 'interact', 'swap', 'pause'];
+const BUTTON_ORDER: readonly ButtonName[] = ['attack', 'dodge', 'interact', 'swap', 'skill', 'pause'];
 
 /** 需要阻止浏览器默认行为的按键（Tab 切焦点、空格/方向键滚动页面） */
 const PREVENT_DEFAULT_CODES = new Set(['Tab', 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
@@ -56,6 +60,9 @@ function createDefaultState(): InputState {
     aimY: LOGICAL_H / 2,
     aimMode: 'mouse',
     attack: false,
+    skillHeld: false,
+    skillDown: false,
+    skillUp: false,
     dodge: false,
     interact: false,
     swap: false,
@@ -83,6 +90,8 @@ export class InputManager implements IInput {
   private readonly heldKeys = new Set<string>();
   /** 锁存的边沿，poll() 时写入 state，由 endFrame()/consumeEdges() 清除 */
   private readonly pendingEdges: Record<EdgeKey, boolean> = {
+    skillDown: false,
+    skillUp: false,
     dodge: false,
     interact: false,
     swap: false,
@@ -120,6 +129,8 @@ export class InputManager implements IInput {
   // 触摸按键指针
   private readonly buttonPointers = new Map<number, ButtonName>();
   private attackPointerCount = 0;
+  /** 按在触摸技能按钮上的手指数 */
+  private skillPointerCount = 0;
 
   // UI 指针（既不在摇杆区也没命中虚拟按键）
   private uiPointerId: number | null = null;
@@ -187,6 +198,7 @@ export class InputManager implements IInput {
     joy.y = this.joyCurY;
 
     s.attack = this.mouseDown || this.attackPointerCount > 0;
+    s.skillHeld = this.heldKeys.has('KeyQ') || this.skillPointerCount > 0;
     s.aimMode = this.isTouchFlag ? 'auto' : 'mouse';
     s.aimX = this.pointerX;
     s.aimY = this.pointerY;
@@ -217,6 +229,7 @@ export class InputManager implements IInput {
     this.heldKeys.clear();
     this.buttonPointers.clear();
     this.attackPointerCount = 0;
+    this.skillPointerCount = 0;
     this.mouseDown = false;
     this.joystickActive = false;
     this.joystickId = null;
@@ -240,6 +253,7 @@ export class InputManager implements IInput {
     s.aimY = this.pointerY;
     s.aimMode = 'mouse';
     s.attack = false;
+    s.skillHeld = false;
     s.pointerX = this.pointerX;
     s.pointerY = this.pointerY;
     s.pointerDown = false;
@@ -327,6 +341,11 @@ export class InputManager implements IInput {
         this.latch('interact');
         return;
       case 'KeyQ':
+        // Q：剑气斩（按住蓄力，松开释放）
+        this.heldKeys.add(code);
+        this.latch('skillDown');
+        return;
+      case 'KeyR':
         this.latch('swap');
         return;
       case 'Tab':
@@ -352,7 +371,8 @@ export class InputManager implements IInput {
   };
 
   private readonly onKeyUp = (e: KeyboardEvent): void => {
-    this.heldKeys.delete(e.code);
+    const had = this.heldKeys.delete(e.code);
+    if (e.code === 'KeyQ' && had) this.latch('skillUp');
   };
 
   private readonly onBlur = (): void => {
@@ -391,7 +411,11 @@ export class InputManager implements IInput {
     if (hit !== null) {
       this.buttonPointers.set(e.pointerId, hit);
       if (hit === 'attack') this.attackPointerCount++;
-      else this.latch(hit);
+      else if (hit === 'skill') {
+        // 触摸技能按钮：按住蓄力，抬起释放
+        this.skillPointerCount++;
+        this.latch('skillDown');
+      } else this.latch(hit);
       return;
     }
 
@@ -459,6 +483,10 @@ export class InputManager implements IInput {
     const role = this.buttonPointers.get(id);
     if (role !== undefined) {
       if (role === 'attack') this.attackPointerCount = Math.max(0, this.attackPointerCount - 1);
+      else if (role === 'skill') {
+        this.skillPointerCount = Math.max(0, this.skillPointerCount - 1);
+        this.latch('skillUp');
+      }
       this.buttonPointers.delete(id);
       return;
     }

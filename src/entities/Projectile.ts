@@ -28,6 +28,8 @@ export class Projectile extends Entity implements IProjectile {
   from: IEntity | null = null;
   /** 已命中过的实体 id（穿透时防止重复命中） */
   hitIds: number[] = [];
+  /** 绘制放大倍数（整数） */
+  scale = 1;
   /** 是否为抛物线弹 */
   lob = false;
 
@@ -64,6 +66,7 @@ export class Projectile extends Entity implements IProjectile {
     this.armorPen = init.armorPen ?? 0;
     this.from = init.from ?? null;
     this.lob = init.lob ?? false;
+    this.scale = Math.max(1, Math.round(init.scale ?? 1));
     this.hitIds.length = 0;
     this.sprite = init.sprite;
     this.alive = true;

@@ -37,6 +37,9 @@ function makeInputState(): InputState {
     aimY: 0,
     aimMode: 'mouse' as AimMode,
     attack: false,
+    skillHeld: false,
+    skillDown: false,
+    skillUp: false,
     dodge: false,
     interact: false,
     swap: false,
@@ -64,7 +67,7 @@ interface TestEnv {
   events: EventBus;
   camera: Camera;
   map: TileMap;
-  weapons: { attackCalls: number };
+  weapons: { attackCalls: number; waveCharges: number[] };
   getFocus: () => IInteractable | null;
   setFocus: (f: IInteractable | null) => void;
   setEnemy: (e: IEnemy | null) => void;
@@ -99,6 +102,7 @@ function makeEnv(): TestEnv {
 
   const weapons = {
     attackCalls: 0,
+    waveCharges: [] as number[],
     tryAttack(): boolean {
       weapons.attackCalls++;
       events.emit('player:attack', { weapon: 'shortsword' });
@@ -107,6 +111,9 @@ function makeEnv(): TestEnv {
     cooldownRatio: () => 1,
     cooldownRemaining: () => 0,
     update() {},
+    castSwordWave(chargeSec: number): void {
+      weapons.waveCharges.push(chargeSec);
+    },
   };
 
   let focus: IInteractable | null = null;
@@ -124,6 +131,7 @@ function makeEnv(): TestEnv {
     collision,
     weapons,
     fx,
+    time: { elapsed: 0, dt: 1 / 60, frame: 0 },
     focus: null as IInteractable | null,
     nearestEnemy(x: number, y: number, maxDist: number, requireLos?: boolean) {
       env.lastNearestQuery = { x, y, maxDist, requireLos: !!requireLos };
@@ -450,6 +458,55 @@ describe('Player', () => {
     expect(player.attackPose).toBeGreaterThan(0);
     for (let i = 0; i < 30; i++) player.update(1 / 60);
     expect(player.attackPose).toBe(0);
+  });
+
+  it('剑气斩：按住 Q 蓄力（最多 3 秒），松开时按蓄力时长释放并进入冷却', () => {
+    const { player, state, weapons } = makeEnv();
+    player.reset(100, 100);
+
+    // 按住 Q 1 秒：进入蓄力并累计时长
+    state.skillDown = true;
+    state.skillHeld = true;
+    player.update(1 / 60);
+    state.skillDown = false;
+    expect(player.charging).toBe(true);
+    for (let i = 0; i < 59; i++) player.update(1 / 60);
+    expect(player.chargeTime).toBeCloseTo(1, 5);
+    expect(weapons.waveCharges).toHaveLength(0);
+
+    // 松开 Q：释放剑气，charge 约为 1 秒
+    state.skillHeld = false;
+    state.skillUp = true;
+    player.update(1 / 60);
+    state.skillUp = false;
+    expect(player.charging).toBe(false);
+    expect(player.chargeTime).toBe(0);
+    expect(weapons.waveCharges).toHaveLength(1);
+    expect(weapons.waveCharges[0]).toBeCloseTo(1, 5);
+    expect(player.skillCooldown).toBeGreaterThan(0);
+    expect(player.skillCooldownMax).toBe(1);
+
+    // 冷却期间再按 Q 不会开始蓄力
+    state.skillDown = true;
+    state.skillHeld = true;
+    player.update(1 / 60);
+    expect(player.charging).toBe(false);
+    state.skillDown = false;
+
+    // 冷却结束后按住 Q 超过 3 秒：蓄力封顶在 3 秒
+    for (let i = 0; i < 70; i++) player.update(1 / 60);
+    state.skillDown = true;
+    player.update(1 / 60);
+    state.skillDown = false;
+    for (let i = 0; i < 240; i++) player.update(1 / 60);
+    expect(player.charging).toBe(true);
+    expect(player.chargeTime).toBe(3);
+    state.skillHeld = false;
+    state.skillUp = true;
+    player.update(1 / 60);
+    state.skillUp = false;
+    expect(weapons.waveCharges).toHaveLength(2);
+    expect(weapons.waveCharges[1]).toBe(3);
   });
 
   it('交互：只对 world.focus 调用 interact', () => {

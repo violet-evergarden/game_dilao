@@ -2,6 +2,7 @@
  * 武器系统：冷却管理、近战扇形判定与远程投射物发射。
  * 攻击前会先经过 items.hooks.attack(info)，让被动道具修改本次攻击参数。
  */
+import { SWORD_WAVE_MAX_CHARGE } from '../core/contracts';
 import type {
   AttackInfo,
   IEnemy,
@@ -20,6 +21,21 @@ const MUZZLE_COLORS: Record<string, string[]> = {
   proj_fire: ['#f7a83b', '#ffd24a', '#f0705a'],
 };
 const MIN_COOLDOWN = 0.08;
+// ---- 剑气斩（Q 蓄力技能） ----
+/** 蓄力 0 秒时的最小伤害倍率 / 蓄满（3 秒）时的最大伤害倍率 */
+const WAVE_MIN_MULT = 1.0;
+const WAVE_MAX_MULT = 3.5;
+/** 剑气飞行距离：最短 64，蓄满 240（像素） */
+const WAVE_MIN_RANGE = 64;
+const WAVE_MAX_RANGE = 240;
+/** 剑气飞行速度（像素/秒） */
+const WAVE_SPEED = 260;
+/** 剑气命中半径：最短 6，蓄满 14（像素） */
+const WAVE_MIN_RADIUS = 6;
+const WAVE_MAX_RADIUS = 14;
+/** 剑气击退：最短 100，蓄满 220 */
+const WAVE_MIN_KNOCKBACK = 100;
+const WAVE_MAX_KNOCKBACK = 220;
 const SPREAD_STEP = 0.14; // 多发子弹之间的夹角（弧度，约 8°）
 const MUZZLE_OFFSET = 8;
 
@@ -103,6 +119,54 @@ export class WeaponSystem implements IWeaponSystem {
     this.total = Math.max(MIN_COOLDOWN, def.cooldown / player.stats.attackSpeed);
     this.cooldown = this.total;
     return true;
+  }
+
+  /**
+   * 剑气斩：沿玩家的攻击方向（aimAngle）发出一道月牙剑气，穿透路径上的所有敌人。
+   * 蓄力越久（chargeSec 越大，最多 3 秒）→ 飞得越远、伤害越高、剑气越大、击退越强。
+   */
+  castSwordWave(chargeSec: number): void {
+    const world = this.world;
+    const player = world.player;
+    const r = Math.max(0, Math.min(1, chargeSec / SWORD_WAVE_MAX_CHARGE));
+    const mult = WAVE_MIN_MULT + (WAVE_MAX_MULT - WAVE_MIN_MULT) * r;
+    const range = WAVE_MIN_RANGE + (WAVE_MAX_RANGE - WAVE_MIN_RANGE) * r;
+    const radius = WAVE_MIN_RADIUS + (WAVE_MAX_RADIUS - WAVE_MIN_RADIUS) * r;
+    const knockback = WAVE_MIN_KNOCKBACK + (WAVE_MAX_KNOCKBACK - WAVE_MIN_KNOCKBACK) * r;
+    const full = r >= 0.999;
+    const color = full ? '#ffd24a' : r >= 0.6 ? '#ffe9a0' : '#8ee8d0';
+
+    const angle = player.aimAngle;
+    const sx = player.x + Math.cos(angle) * 12;
+    const sy = player.y + Math.sin(angle) * 12;
+    const roll = world.damage.rollPlayerDamage(mult);
+
+    world.spawnProjectile({
+      x: sx,
+      y: sy,
+      angle,
+      speed: WAVE_SPEED,
+      owner: 'player',
+      damage: roll.amount,
+      sprite: 'proj_wave',
+      radius,
+      life: range / WAVE_SPEED,
+      pierce: 99, // 穿透路径上的所有敌人
+      crit: roll.crit,
+      knockback,
+      armorPen: 0.25,
+      from: player,
+      scale: 2 + Math.round(r * 2), // 2～4 倍：蓄力越久剑气越大
+    });
+
+    // 释放演出：刀光 + 剑尖闪光 + 扩散环
+    world.fx.slash(player.x, player.y, angle, 26 + 14 * r, 1.3, color);
+    world.fx.burst(full ? 'crit' : 'magic', sx, sy);
+    world.fx.ring(sx, sy, 12 + 14 * r, color, 0.25);
+    world.audio.play('swingHeavy');
+    if (full) world.audio.play('magic');
+    // 播放攻击动画并保持攻击姿态
+    world.events.emit('player:attack', { weapon: player.weapon?.kind ?? 'shortsword' });
   }
 
   /** 远程：生成投射物，多发时围绕瞄准方向呈扇形分布 */

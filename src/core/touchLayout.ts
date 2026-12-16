@@ -8,6 +8,7 @@ export const TOUCH_BUTTONS = {
   dodge: { x: 528, y: 332, r: 20 },
   interact: { x: 530, y: 262, r: 20 },
   swap: { x: 478, y: 328, r: 18 },
+  skill: { x: 480, y: 284, r: 19 },
   pause: { x: 618, y: 16, r: 13 },
 };
 

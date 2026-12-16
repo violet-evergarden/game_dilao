@@ -4,15 +4,16 @@
  * 电脑模式参考暗黑破坏神 2 的布局：
  *   - 左下角：生命宝珠（红色，按生命比例液面高度）
  *   - 右下角：经验宝珠（蓝色，按经验比例液面高度，显示等级）
- *   - 底部中央：技能控制台——左侧「攻击」技能格（当前武器图标 + 冷却）、右侧「闪避」技能格、
- *     中间是切换武器格（副武器图标）与 4 格道具腰带
+ *   - 底部中央：技能控制台——「攻击」技能格（当前武器图标 + 冷却，左键）、「剑气斩」技能格
+ *     （Q 按住蓄力、松开释放，格内显示蓄力进度与冷却）、切换武器格（副武器图标，R）、
+ *     4 格道具腰带、右侧「闪避」技能格（空格）
  *   - 右上角：暗黑 2 式小纸娃娃装备栏——上排饰品 ×2，下排 武器 / 护甲 / 武器，下方为道具栏
  *   - 左上角：小地图 + 层数；顶部还有 Boss 血条与提示消息
  *
  * 触摸模式：右半屏与左下角要留给虚拟摇杆和按钮，因此沿用紧凑布局
  * （顶部状态栏带心形生命与经验条，武器栏移到顶部居中，装备栏在右侧竖排）。
  */
-import { LOGICAL_W, MAX_FLOORS, RARITY_COLORS, RoomType } from '../core/contracts';
+import { LOGICAL_W, MAX_FLOORS, RARITY_COLORS, RoomType, SWORD_WAVE_MAX_CHARGE } from '../core/contracts';
 import type { EquipmentInstance, IEnemy, IInput, IScreen, IWorld } from '../core/contracts';
 import { WEAPON_DEFS } from '../data/weapons';
 import { Palette, UI_COLORS } from '../renderer/Palette';
@@ -39,8 +40,9 @@ const CONSOLE_H = 52;
 const SKILL_SIZE = 24;
 const SKILL_Y = 310;
 const SKILL_L_X = 223;
-const SWAP_X = 267;
-const BELT_X = 301;
+const SKILL_Q_X = 253;
+const SWAP_X = 283;
+const BELT_X = 315;
 const SKILL_R_X = 393;
 /** 技能格下方标签的 y */
 const SKILL_LABEL_Y = 338;
@@ -150,6 +152,26 @@ export class GameHUD implements IScreen {
     if (cdRatio < 1) this.drawSkillCooldown(ctx, SKILL_L_X, SKILL_Y, 1 - cdRatio);
     text(ctx, '左键', SKILL_L_X + SKILL_SIZE / 2, SKILL_LABEL_Y, { align: 'center', color: UI_COLORS.textDim });
 
+    // 第二格：剑气斩（Q）——按住蓄力，松开释放；蓄力越久越远越痛，最多 3 秒
+    this.drawSkillBox(ctx, SKILL_Q_X, SKILL_Y);
+    sp.draw(ctx, 'skill_wave', SKILL_Q_X + SKILL_SIZE / 2, SKILL_Y + SKILL_SIZE / 2);
+    if (p.charging) {
+      const t = Math.min(1, p.chargeTime / SWORD_WAVE_MAX_CHARGE);
+      const full = t >= 1;
+      const h = Math.round((SKILL_SIZE - 4) * t);
+      // 蓄力从底部向上填充（青 → 蓄满金色），蓄满时金色描边闪烁
+      ctx.globalAlpha = 0.55;
+      ctx.fillStyle = full ? '#ffd24a' : '#8ee8d0';
+      ctx.fillRect(SKILL_Q_X + 2, SKILL_Y + 2 + (SKILL_SIZE - 4 - h), SKILL_SIZE - 4, h);
+      ctx.globalAlpha = 1;
+      if (full && Math.floor(w.time.elapsed * 12) % 2 === 0) {
+        PixelRenderer.rect(ctx, SKILL_Q_X, SKILL_Y, SKILL_SIZE, SKILL_SIZE, '#ffd24a');
+      }
+    } else if (p.skillCooldown > 0) {
+      this.drawSkillCooldown(ctx, SKILL_Q_X, SKILL_Y, Math.min(1, p.skillCooldown / p.skillCooldownMax));
+    }
+    text(ctx, 'Q', SKILL_Q_X + SKILL_SIZE / 2, SKILL_LABEL_Y, { align: 'center', color: p.charging ? UI_COLORS.accent : UI_COLORS.textDim });
+
     // 中间：切换武器格（显示另一把武器，没有则显示切换图标）
     this.drawSkillBox(ctx, SWAP_X, SKILL_Y);
     const alt = p.weapons[1 - p.activeWeapon];
@@ -162,7 +184,7 @@ export class GameHUD implements IScreen {
       sp.draw(ctx, 'skill_swap', SWAP_X + SKILL_SIZE / 2, SKILL_Y + SKILL_SIZE / 2);
       ctx.globalAlpha = 1;
     }
-    text(ctx, 'Q', SWAP_X + SKILL_SIZE / 2, SKILL_LABEL_Y, { align: 'center', color: UI_COLORS.textDim });
+    text(ctx, 'R', SWAP_X + SKILL_SIZE / 2, SKILL_LABEL_Y, { align: 'center', color: UI_COLORS.textDim });
 
     // 腰带：4 个道具格（显示前 4 个被动道具）
     for (let i = 0; i < 4; i++) {

@@ -180,6 +180,7 @@ export function makeProjectile(init: ProjectileInit, id = 1000): IProjectile {
     from: init.from ?? null,
     hitIds: [] as number[],
     lob: init.lob ?? false,
+    scale: init.scale ?? 1,
     reset(next: ProjectileInit): void {
       Object.assign(this, makeProjectile(next, this.id));
     },

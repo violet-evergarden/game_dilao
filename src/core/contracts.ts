@@ -28,6 +28,10 @@ export const MAX_FLOORS = 3;
 export const SAVE_VERSION = 1;
 /** LocalStorage 键名前缀。 */
 export const STORAGE_PREFIX = 'abyss-dungeon:';
+/** 剑气斩（Q 技能）最大蓄力时间（秒） */
+export const SWORD_WAVE_MAX_CHARGE = 3;
+/** 剑气斩释放后的冷却（秒） */
+export const SWORD_WAVE_COOLDOWN = 1.0;
 
 // ============================================================
 // 基础类型
@@ -155,6 +159,11 @@ export interface InputState {
   aimMode: AimMode;
   /** 攻击键是否按住（持续） */
   attack: boolean;
+  /** 技能键（Q / 触摸技能按钮）是否按住（持续）：按住蓄力 */
+  skillHeld: boolean;
+  /** 边沿：技能键按下 / 松开（松开时释放剑气斩） */
+  skillDown: boolean;
+  skillUp: boolean;
   /** 边沿 */
   dodge: boolean;
   interact: boolean;
@@ -845,6 +854,14 @@ export interface IPlayer extends IEntity {
   weaponAngle: number;
   /** 攻击姿态剩余时间（秒）：大于 0 时武器朝向瞄准方向（攻击中/刚攻击完） */
   attackPose: number;
+  /** 剑气斩：是否正在蓄力 */
+  charging: boolean;
+  /** 剑气斩：已蓄力时间（秒，0..SWORD_WAVE_MAX_CHARGE） */
+  chargeTime: number;
+  /** 剑气斩：剩余冷却（秒） */
+  skillCooldown: number;
+  /** 剑气斩总冷却（秒），供 UI 显示 */
+  readonly skillCooldownMax: number;
   dead: boolean;
   /** 当前武器 */
   readonly weapon: EquipmentInstance | null;
@@ -945,6 +962,8 @@ export interface IProjectile extends IEntity {
   from: IEntity | null;
   /** 已命中过的实体 id（穿透时防止重复命中） */
   hitIds: number[];
+  /** 绘制放大倍数（整数，剑气等大号投射物使用） */
+  scale: number;
   /** 是否为抛物线弹（落地后爆炸，不直接命中敌人） */
   lob: boolean;
   /** 对象池复用：重置所有字段 */
@@ -978,6 +997,8 @@ export interface ProjectileInit {
   armorPen?: number;
   from?: IEntity | null;
   lob?: boolean;
+  /** 绘制放大倍数（整数，默认 1） */
+  scale?: number;
 }
 
 /** 走过即可拾取的东西。装备不走这里：地面上的装备是需要按交互键拾取的 IGroundItem。 */
@@ -1089,6 +1110,8 @@ export interface IWeaponSystem {
   /** 距下次可攻击的剩余时间（秒） */
   cooldownRemaining(): number;
   update(dt: number): void;
+  /** 剑气斩：沿攻击方向发出一道剑气。chargeSec 为已蓄力秒数（0..SWORD_WAVE_MAX_CHARGE） */
+  castSwordWave(chargeSec: number): void;
 }
 
 export interface ICombatSystem {

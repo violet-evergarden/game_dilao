@@ -221,6 +221,38 @@ describe('WeaponSystem', () => {
   });
 });
 
+describe('WeaponSystem 剑气斩', () => {
+  it('蓄力越久：剑气越大、伤害越高、飞得越远（通过寿命体现），并穿透所有敌人', () => {
+    const player = makePlayer({ weapons: [weapon('shortsword'), null], aimAngle: 0 });
+    const { world, weapons } = setup({ player });
+    weapons.castSwordWave(0);
+    weapons.castSwordWave(3);
+    expect(world.projectiles).toHaveLength(2);
+    const [minWave, maxWave] = world.projectiles;
+    expect(minWave.sprite).toBe('proj_wave');
+    expect(minWave.owner).toBe('player');
+    expect(maxWave.damage).toBeGreaterThan(minWave.damage * 2.5); // 倍率 1.0 → 3.5
+    expect(maxWave.radius).toBeGreaterThan(minWave.radius);
+    expect(maxWave.life).toBeGreaterThan(minWave.life);
+    expect(maxWave.scale).toBeGreaterThan(minWave.scale);
+    expect(minWave.pierce).toBe(99);
+  });
+
+  it('剑气飞行时能连续命中路径上的多个敌人（每只一次）', () => {
+    const player = makePlayer({ weapons: [weapon('shortsword'), null], aimAngle: 0 });
+    const { world, weapons, combat } = setup({ player });
+    const a = makeEnemy(1, 30, 0);
+    const b = makeEnemy(2, 50, 2);
+    const behind = makeEnemy(3, -30, 0);
+    world.enemies.push(a, b, behind);
+    weapons.castSwordWave(3);
+    for (let i = 0; i < 80; i++) combat.update(1 / 60);
+    expect(a.hp).toBeLessThan(100);
+    expect(b.hp).toBeLessThan(100);
+    expect(behind.hp).toBe(100);
+  });
+});
+
 describe('CombatSystem', () => {
   it('玩家子弹飞行并命中敌人后消失', () => {
     const { world, combat } = setup();

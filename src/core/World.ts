@@ -258,6 +258,8 @@ export class World implements IWorld {
     for (let i = 0; i < this.allies.length; i++) this.allies[i].update(dt);
 
     this.combat.update(dt);
+    // 特效系统（伤害数字、粒子、光环、刀光、Boss 技能预警）也必须按逻辑步推进，否则永远不会消失/触发
+    this.fx.update(dt);
     this.items.hooks.update(dt);
     for (let i = 0; i < this.pickups.length; i++) this.pickups[i].update(dt);
     this.updateInteractables(dt);

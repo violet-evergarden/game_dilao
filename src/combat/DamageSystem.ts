@@ -13,8 +13,10 @@ import type {
 import { scaleEnemyStats } from '../data/enemies';
 
 // 与 Palette 一致的十六进制值（不额外引入渲染层依赖）
-const COLOR_WHITE = '#f2f0e6'; // Palette.white
-const COLOR_CRIT = '#ffd24a'; // Palette.gold3
+/** 伤害数字：红色 */
+const COLOR_DAMAGE = '#f0705a'; // Palette.red4
+/** 暴击数字：更亮的橙红色，配合大字与暴击环区分 */
+const COLOR_CRIT = '#f7a83b'; // Palette.orange3
 
 export class DamageSystem implements IDamageSystem {
   constructor(private readonly world: IWorld) {}
@@ -61,7 +63,7 @@ export class DamageSystem implements IDamageSystem {
 
     // 表现：飘字、粒子、音效、命中事件与顿帧
     if (world.settings.damageNumbers) {
-      world.fx.text(enemy.x, enemy.y - enemy.hh - 6, String(final), crit ? COLOR_CRIT : COLOR_WHITE, crit);
+      world.fx.text(enemy.x, enemy.y - enemy.hh - 6, String(final), crit ? COLOR_CRIT : COLOR_DAMAGE, crit);
     }
     world.fx.burst(crit ? 'crit' : 'hit', enemy.x, enemy.y);
     if (crit) world.fx.ring(enemy.x, enemy.y, 11, COLOR_CRIT, 0.16);
