@@ -1,5 +1,7 @@
 # 深渊地牢
 
+**在线试玩（GitHub Pages）：<https://violet-evergarden.github.io/game_dilao/>**
+
 纯前端 H5 像素 Roguelike 地牢游戏。TypeScript + Vite + HTML5 Canvas 2D，**没有任何外部图片、音频或字体文件**：所有美术、音效与背景音乐都由代码生成。
 
 - 640×360 逻辑画布，整数倍放大，`imageSmoothingEnabled = false`
@@ -20,6 +22,8 @@ npm run preview   # 预览打包结果：http://localhost:4173
 npm test          # 单元测试（Vitest）
 npm run e2e       # 端到端测试：无头 Chrome 里跑主流程（需要本机装有 Chrome）
 ```
+
+推送到 `master` 分支后，`.github/workflows/deploy.yml` 会自动在 GitHub Actions 里运行测试、构建并部署到 GitHub Pages。
 
 手机：与电脑在同一局域网，用手机浏览器打开 `http://<电脑 IP>:5173`，**横屏**游玩。
 
