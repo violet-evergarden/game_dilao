@@ -1,5 +1,5 @@
 /**
- * 武器系统：冷却管理、近战扇形判定与远程投射物发射。
+ * 武器系统：冷却管理、近战扇形判定、远程投射物发射，以及每把武器各自的蓄力技能。
  * 攻击前会先经过 items.hooks.attack(info)，让被动道具修改本次攻击参数。
  */
 import { SWORD_WAVE_MAX_CHARGE } from '../core/contracts';
@@ -21,7 +21,7 @@ const MUZZLE_COLORS: Record<string, string[]> = {
   proj_fire: ['#f7a83b', '#ffd24a', '#f0705a'],
 };
 const MIN_COOLDOWN = 0.08;
-// ---- 剑气斩（Q 蓄力技能） ----
+// ---- 剑气斩（短剑技能） ----
 /** 蓄力 0 秒时的最小伤害倍率 / 蓄满（3 秒）时的最大伤害倍率 */
 const WAVE_MIN_MULT = 1.0;
 const WAVE_MAX_MULT = 3.5;
@@ -36,8 +36,47 @@ const WAVE_MAX_RADIUS = 14;
 /** 剑气击退：最短 100，蓄满 220 */
 const WAVE_MIN_KNOCKBACK = 100;
 const WAVE_MAX_KNOCKBACK = 220;
+// ---- 旋风斩（长剑技能） ----
+const WHIRL_MIN_RADIUS = 30;
+const WHIRL_MAX_RADIUS = 52;
+const WHIRL_MIN_MULT = 1.1;
+const WHIRL_MAX_MULT = 3.2;
+const WHIRL_MIN_KNOCKBACK = 130;
+const WHIRL_MAX_KNOCKBACK = 260;
+/** 蓄满时的眩晕时间（秒） */
+const WHIRL_FULL_STUN = 0.6;
+// ---- 箭雨（弓箭技能） ----
+const VOLLEY_MIN_ARROWS = 3;
+const VOLLEY_MAX_ARROWS = 7;
+/** 扇形总张角：最小约 21°，蓄满约 46° */
+const VOLLEY_MIN_SPREAD = 0.36;
+const VOLLEY_MAX_SPREAD = 0.8;
+const VOLLEY_MIN_MULT = 0.75;
+const VOLLEY_MAX_MULT = 1.35;
+const VOLLEY_MIN_RANGE = 150;
+const VOLLEY_MAX_RANGE = 240;
+const VOLLEY_SPEED = 300;
+// ---- 追踪魔弹（法杖技能） ----
+const BOLT_MIN_COUNT = 2;
+const BOLT_MAX_COUNT = 6;
+const BOLT_MIN_MULT = 0.7;
+const BOLT_MAX_MULT = 1.25;
+const BOLT_SPEED = 165;
+const BOLT_LIFE = 1.6;
+const BOLT_HOMING = 5.5;
+// ---- 烈焰新星（火焰法术技能） ----
+const NOVA_MIN_MULT = 1.5;
+const NOVA_MAX_MULT = 3.8;
+const NOVA_MIN_AOE = 24;
+const NOVA_MAX_AOE = 44;
+const NOVA_MIN_RANGE = 110;
+const NOVA_MAX_RANGE = 200;
+const NOVA_SPEED = 170;
+const NOVA_MIN_BURN = 3;
+const NOVA_MAX_BURN = 6;
+
 const SPREAD_STEP = 0.14; // 多发子弹之间的夹角（弧度，约 8°）
-const MUZZLE_OFFSET = 8;
+const MUZZLE_OFFSET = 9;
 
 /** 命中后施加异常状态所需的最小字段集（AttackInfo 与 IProjectile 都满足） */
 export interface HitStatusSource {
@@ -56,6 +95,10 @@ export function applyHitStatuses(world: IWorld, target: IEnemy, src: HitStatusSo
   if (src.burnDps > 0) combat.applyStatus(target, 'burn', src.burnDps, src.burnTime);
   if (src.slowPct > 0) combat.applyStatus(target, 'slow', src.slowPct, src.slowTime);
   if (src.poisonDps > 0) combat.applyStatus(target, 'poison', src.poisonDps, src.poisonTime);
+}
+
+function clamp01(v: number): number {
+  return v < 0 ? 0 : v > 1 ? 1 : v;
 }
 
 export class WeaponSystem implements IWeaponSystem {
@@ -93,6 +136,20 @@ export class WeaponSystem implements IWeaponSystem {
     const def: WeaponDef | undefined = WEAPON_DEFS[kind];
     if (!def) return false;
 
+    const info = this.buildAttackInfo(def);
+    const aim = player.aimAngle;
+    if (info.ranged) this.fireRanged(def, info, aim);
+    else this.swingMelee(def, info, aim);
+
+    world.audio.play(def.sfx);
+    world.events.emit('player:attack', { weapon: def.kind });
+    this.total = Math.max(MIN_COOLDOWN, def.cooldown / player.stats.attackSpeed);
+    this.cooldown = this.total;
+    return true;
+  }
+
+  /** 组装一次攻击的可变参数，并交给被动道具 / 饰品钩子修改 */
+  private buildAttackInfo(def: WeaponDef): AttackInfo {
     const info: AttackInfo = {
       weapon: def.kind,
       ranged: def.ranged,
@@ -107,28 +164,44 @@ export class WeaponSystem implements IWeaponSystem {
       poisonDps: 0,
       poisonTime: 0,
     };
-    // 被动道具可以修改攻击参数（额外弹数、穿透、灼烧、减速、中毒等）
-    world.items.hooks.attack(info);
+    this.world.items.hooks.attack(info);
+    return info;
+  }
 
-    const aim = player.aimAngle;
-    if (info.ranged) this.fireRanged(def, info, aim);
-    else this.swingMelee(def, info, aim);
+  // ============================================================
+  // 武器技能（右键 / Q 按住蓄力，松开释放；每把武器各不相同）
+  // ============================================================
 
-    world.audio.play(def.sfx);
-    world.events.emit('player:attack', { weapon: def.kind });
-    this.total = Math.max(MIN_COOLDOWN, def.cooldown / player.stats.attackSpeed);
-    this.cooldown = this.total;
-    return true;
+  /** 按当前武器释放对应技能；空手时释放剑气斩 */
+  castWeaponSkill(chargeSec: number): void {
+    const kind = this.world.player.weapon?.kind;
+    switch (kind) {
+      case 'longsword':
+        this.castWhirlwind(chargeSec);
+        break;
+      case 'bow':
+        this.castArrowVolley(chargeSec);
+        break;
+      case 'staff':
+        this.castArcaneBolts(chargeSec);
+        break;
+      case 'fire':
+        this.castFireNova(chargeSec);
+        break;
+      default:
+        this.castSwordWave(chargeSec);
+        break;
+    }
   }
 
   /**
-   * 剑气斩：沿玩家的攻击方向（aimAngle）发出一道月牙剑气，穿透路径上的所有敌人。
+   * 剑气斩（短剑）：沿玩家的攻击方向（aimAngle）发出一道月牙剑气，穿透路径上的所有敌人。
    * 蓄力越久（chargeSec 越大，最多 3 秒）→ 飞得越远、伤害越高、剑气越大、击退越强。
    */
   castSwordWave(chargeSec: number): void {
     const world = this.world;
     const player = world.player;
-    const r = Math.max(0, Math.min(1, chargeSec / SWORD_WAVE_MAX_CHARGE));
+    const r = clamp01(chargeSec / SWORD_WAVE_MAX_CHARGE);
     const mult = WAVE_MIN_MULT + (WAVE_MAX_MULT - WAVE_MIN_MULT) * r;
     const range = WAVE_MIN_RANGE + (WAVE_MAX_RANGE - WAVE_MIN_RANGE) * r;
     const radius = WAVE_MIN_RADIUS + (WAVE_MAX_RADIUS - WAVE_MIN_RADIUS) * r;
@@ -137,9 +210,10 @@ export class WeaponSystem implements IWeaponSystem {
     const color = full ? '#ffd24a' : r >= 0.6 ? '#ffe9a0' : '#8ee8d0';
 
     const angle = player.aimAngle;
+    const info = this.skillInfo('shortsword', mult);
     const sx = player.x + Math.cos(angle) * 12;
     const sy = player.y + Math.sin(angle) * 12;
-    const roll = world.damage.rollPlayerDamage(mult);
+    const roll = world.damage.rollPlayerDamage(info.damageMult, info.critBonus);
 
     world.spawnProjectile({
       x: sx,
@@ -156,6 +230,12 @@ export class WeaponSystem implements IWeaponSystem {
       knockback,
       armorPen: 0.25,
       from: player,
+      burnDps: info.burnDps,
+      burnTime: info.burnTime,
+      slowPct: info.slowPct,
+      slowTime: info.slowTime,
+      poisonDps: info.poisonDps,
+      poisonTime: info.poisonTime,
       scale: 2 + Math.round(r * 2), // 2～4 倍：蓄力越久剑气越大
     });
 
@@ -165,9 +245,219 @@ export class WeaponSystem implements IWeaponSystem {
     world.fx.ring(sx, sy, 12 + 14 * r, color, 0.25);
     world.audio.play('wave');
     if (full) world.audio.play('magic');
-    // 播放攻击动画并保持攻击姿态
     world.events.emit('player:attack', { weapon: player.weapon?.kind ?? 'shortsword' });
   }
+
+  /** 旋风斩（长剑）：以自身为中心横扫一圈，命中范围内所有敌人并强力击退；蓄满附带眩晕 */
+  private castWhirlwind(chargeSec: number): void {
+    const world = this.world;
+    const player = world.player;
+    const r = clamp01(chargeSec / SWORD_WAVE_MAX_CHARGE);
+    const radius = WHIRL_MIN_RADIUS + (WHIRL_MAX_RADIUS - WHIRL_MIN_RADIUS) * r;
+    const mult = WHIRL_MIN_MULT + (WHIRL_MAX_MULT - WHIRL_MIN_MULT) * r;
+    const knockback = WHIRL_MIN_KNOCKBACK + (WHIRL_MAX_KNOCKBACK - WHIRL_MIN_KNOCKBACK) * r;
+    const full = r >= 0.999;
+    const color = full ? '#ffd24a' : '#ffe9a0';
+    const info = this.skillInfo('longsword', mult);
+    const enemies = world.enemies;
+
+    for (let i = 0; i < enemies.length; i++) {
+      const e = enemies[i];
+      if (!e.alive || e.state === 'dead') continue;
+      const dx = e.x - player.x;
+      const dy = e.y - player.y;
+      const d2 = dx * dx + dy * dy;
+      const reach = radius + Math.max(e.hw, e.hh);
+      if (d2 > reach * reach) continue;
+      if (!world.collision.lineOfSight(player.x, player.y, e.x, e.y)) continue;
+      const d = Math.sqrt(d2) || 1;
+      const nx = d2 < 1e-6 ? Math.cos(player.aimAngle) : dx / d;
+      const ny = d2 < 1e-6 ? Math.sin(player.aimAngle) : dy / d;
+      const roll = world.damage.rollPlayerDamage(info.damageMult, info.critBonus);
+      world.damage.damageEnemy(e, roll.amount, {
+        kind: 'melee',
+        from: player,
+        crit: roll.crit,
+        knockX: nx * knockback,
+        knockY: ny * knockback,
+      });
+      applyHitStatuses(world, e, info);
+      if (full) world.combat.applyStatus(e, 'stun', 1, WHIRL_FULL_STUN);
+      world.fx.ring(e.x, e.y, 9, color, 0.14);
+      if (roll.crit) world.fx.burst('crit', e.x, e.y);
+    }
+
+    // 两段相对的刀光合起来是一整圈
+    world.fx.slash(player.x, player.y, player.aimAngle, radius, Math.PI * 0.95, color);
+    world.fx.slash(player.x, player.y, player.aimAngle + Math.PI, radius, Math.PI * 0.95, SLASH_COLOR);
+    world.fx.ring(player.x, player.y, radius, color, 0.26);
+    world.fx.burst(full ? 'crit' : 'spark', player.x + Math.cos(player.aimAngle) * radius * 0.6, player.y + Math.sin(player.aimAngle) * radius * 0.6);
+    world.audio.play('swingHeavy');
+    world.audio.play('wave');
+    if (full) world.events.emit('fx:shake', { amount: 2, duration: 0.12 });
+    world.events.emit('player:attack', { weapon: 'longsword' });
+  }
+
+  /** 箭雨（弓箭）：蓄力后呈扇形一次射出多支利箭，蓄得越久箭越多、射得越远，箭矢可穿透 1 个敌人 */
+  private castArrowVolley(chargeSec: number): void {
+    const world = this.world;
+    const player = world.player;
+    const r = clamp01(chargeSec / SWORD_WAVE_MAX_CHARGE);
+    const mult = VOLLEY_MIN_MULT + (VOLLEY_MAX_MULT - VOLLEY_MIN_MULT) * r;
+    const range = VOLLEY_MIN_RANGE + (VOLLEY_MAX_RANGE - VOLLEY_MIN_RANGE) * r;
+    const spread = VOLLEY_MIN_SPREAD + (VOLLEY_MAX_SPREAD - VOLLEY_MIN_SPREAD) * r;
+    const full = r >= 0.999;
+    const aim = player.aimAngle;
+    const info = this.skillInfo('bow', mult);
+    const count = Math.round(VOLLEY_MIN_ARROWS + (VOLLEY_MAX_ARROWS - VOLLEY_MIN_ARROWS) * r) + Math.max(0, info.extraProjectiles);
+    const life = range / VOLLEY_SPEED;
+    const mx = player.x + Math.cos(aim) * MUZZLE_OFFSET;
+    const my = player.y + Math.sin(aim) * MUZZLE_OFFSET;
+    world.fx.ring(mx, my, 10 + r * 10, full ? '#ffd24a' : '#fff0a0', 0.18);
+
+    for (let i = 0; i < count; i++) {
+      const angle = aim + (count > 1 ? (i / (count - 1) - 0.5) * spread : 0);
+      const roll = world.damage.rollPlayerDamage(info.damageMult, info.critBonus);
+      const sx = player.x + Math.cos(angle) * MUZZLE_OFFSET;
+      const sy = player.y + Math.sin(angle) * MUZZLE_OFFSET;
+      world.fx.trail(sx, sy, '#fff0a0');
+      world.spawnProjectile({
+        x: sx,
+        y: sy,
+        angle,
+        speed: VOLLEY_SPEED,
+        owner: 'player',
+        damage: roll.amount,
+        sprite: 'proj_arrow',
+        radius: 2,
+        life,
+        pierce: 1 + info.pierce,
+        crit: roll.crit,
+        knockback: 70,
+        burnDps: info.burnDps,
+        burnTime: info.burnTime,
+        slowPct: info.slowPct,
+        slowTime: info.slowTime,
+        poisonDps: info.poisonDps,
+        poisonTime: info.poisonTime,
+        armorPen: 0.1,
+        from: player,
+      });
+    }
+    world.fx.burst('muzzle', mx, my);
+    world.audio.play('shoot');
+    world.audio.play('wave');
+    if (full) world.fx.burst('spark', mx, my);
+    world.events.emit('player:attack', { weapon: 'bow' });
+  }
+
+  /** 追踪魔弹（法杖）：释放一圈奥术飞弹，自动追踪最近的敌人，可穿透护甲 */
+  private castArcaneBolts(chargeSec: number): void {
+    const world = this.world;
+    const player = world.player;
+    const r = clamp01(chargeSec / SWORD_WAVE_MAX_CHARGE);
+    const mult = BOLT_MIN_MULT + (BOLT_MAX_MULT - BOLT_MIN_MULT) * r;
+    const full = r >= 0.999;
+    const aim = player.aimAngle;
+    const info = this.skillInfo('staff', mult);
+    const count = Math.round(BOLT_MIN_COUNT + (BOLT_MAX_COUNT - BOLT_MIN_COUNT) * r) + Math.max(0, info.extraProjectiles);
+
+    for (let i = 0; i < count; i++) {
+      // 从瞄准方向开始绕一圈散开，再各自拐向附近的敌人
+      const angle = aim + (i / count) * Math.PI * 2;
+      const roll = world.damage.rollPlayerDamage(info.damageMult, info.critBonus);
+      const sx = player.x + Math.cos(angle) * 8;
+      const sy = player.y + Math.sin(angle) * 8;
+      world.spawnProjectile({
+        x: sx,
+        y: sy,
+        angle,
+        speed: BOLT_SPEED,
+        owner: 'player',
+        damage: roll.amount,
+        sprite: 'proj_bolt',
+        radius: 3,
+        life: BOLT_LIFE,
+        pierce: info.pierce,
+        homing: BOLT_HOMING,
+        crit: roll.crit,
+        knockback: 35,
+        burnDps: info.burnDps,
+        burnTime: info.burnTime,
+        slowPct: info.slowPct,
+        slowTime: info.slowTime,
+        poisonDps: info.poisonDps,
+        poisonTime: info.poisonTime,
+        armorPen: 0.5,
+        from: player,
+      });
+    }
+    world.fx.ring(player.x, player.y, 10 + r * 10, full ? '#dcb8ff' : '#8ee8d0', 0.22);
+    world.fx.burst('magic', player.x, player.y);
+    world.audio.play('magic');
+    world.audio.play('wave');
+    if (full) world.fx.burst('crit', player.x, player.y);
+    world.events.emit('player:attack', { weapon: 'staff' });
+  }
+
+  /** 烈焰新星（火焰法术）：掷出一颗巨大的爆裂火球，命中或飞到尽头时爆炸并灼烧范围内敌人 */
+  private castFireNova(chargeSec: number): void {
+    const world = this.world;
+    const player = world.player;
+    const r = clamp01(chargeSec / SWORD_WAVE_MAX_CHARGE);
+    const mult = NOVA_MIN_MULT + (NOVA_MAX_MULT - NOVA_MIN_MULT) * r;
+    const aoe = NOVA_MIN_AOE + (NOVA_MAX_AOE - NOVA_MIN_AOE) * r;
+    const range = NOVA_MIN_RANGE + (NOVA_MAX_RANGE - NOVA_MIN_RANGE) * r;
+    const full = r >= 0.999;
+    const aim = player.aimAngle;
+    const info = this.skillInfo('fire', mult);
+    info.burnDps = Math.max(info.burnDps, NOVA_MIN_BURN + (NOVA_MAX_BURN - NOVA_MIN_BURN) * r);
+    info.burnTime = Math.max(info.burnTime, 3 + r);
+    const roll = world.damage.rollPlayerDamage(info.damageMult, info.critBonus);
+    const sx = player.x + Math.cos(aim) * 14;
+    const sy = player.y + Math.sin(aim) * 14;
+
+    world.spawnProjectile({
+      x: sx,
+      y: sy,
+      angle: aim,
+      speed: NOVA_SPEED,
+      owner: 'player',
+      damage: roll.amount,
+      sprite: 'proj_fire',
+      radius: 4 + Math.round(r * 2),
+      life: range / NOVA_SPEED,
+      pierce: 0,
+      crit: roll.crit,
+      knockback: 90,
+      aoeRadius: aoe,
+      burnDps: info.burnDps,
+      burnTime: info.burnTime,
+      armorPen: 0.1,
+      from: player,
+      scale: 2 + Math.round(r * 2), // 2～4 倍大火球
+    });
+
+    world.fx.ring(sx, sy, 12 + 10 * r, '#f7a83b', 0.2);
+    world.fx.burst('fire', sx, sy);
+    world.fx.burst('ember', sx, sy);
+    world.audio.play('fire');
+    world.audio.play('wave');
+    if (full) world.audio.play('explosion');
+    if (full) world.events.emit('fx:shake', { amount: 2, duration: 0.12 });
+    world.events.emit('player:attack', { weapon: 'fire' });
+  }
+
+  /** 技能参数：在武器基础攻击参数上覆盖伤害倍率 */
+  private skillInfo(kind: WeaponDef['kind'], mult: number): AttackInfo {
+    const info = this.buildAttackInfo(WEAPON_DEFS[kind]);
+    info.damageMult = mult;
+    return info;
+  }
+
+  // ============================================================
+  // 普通攻击
+  // ============================================================
 
   /** 远程：生成投射物，多发时围绕瞄准方向呈扇形分布 */
   private fireRanged(def: WeaponDef, info: AttackInfo, aim: number): void {
@@ -178,8 +468,10 @@ export class WeaponSystem implements IWeaponSystem {
 
     // 施法 / 放箭光环：在武器尖端扩散一圈
     const castColor = def.kind === 'fire' ? '#f7a83b' : def.kind === 'staff' ? '#8ee8d0' : '#fff0a0';
-    world.fx.ring(player.x + Math.cos(aim) * MUZZLE_OFFSET, player.y + Math.sin(aim) * MUZZLE_OFFSET, def.kind === 'fire' ? 13 : 9, castColor, 0.15);
-    if (def.kind === 'fire') world.fx.burst('ember', player.x + Math.cos(aim) * MUZZLE_OFFSET, player.y + Math.sin(aim) * MUZZLE_OFFSET);
+    const mx = player.x + Math.cos(aim) * MUZZLE_OFFSET;
+    const my = player.y + Math.sin(aim) * MUZZLE_OFFSET;
+    world.fx.ring(mx, my, def.kind === 'fire' ? 13 : 9, castColor, 0.15);
+    if (def.kind === 'fire') world.fx.burst('ember', mx, my);
 
     for (let i = 0; i < n; i++) {
       const angle = aim + (i - (n - 1) / 2) * SPREAD_STEP;

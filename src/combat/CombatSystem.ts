@@ -8,7 +8,9 @@ import { angleDiff, distSq } from '../core/math';
 import { applyHitStatuses } from './WeaponSystem';
 
 /** 追踪子弹搜索目标的最大距离（像素） */
-const HOMING_RANGE = 90;
+const HOMING_RANGE = 150;
+/** 追踪子弹的预判提前量（秒）：朝目标即将到达的位置拐弯 */
+const HOMING_LEAD = 0.12;
 /** 持续伤害的结算间隔（秒） */
 const DOT_INTERVAL = 0.5;
 /** 接触伤害的最小间隔（秒） */
@@ -49,6 +51,19 @@ function isTargetable(e: IEnemy): boolean {
   return e.alive && e.state !== 'dead';
 }
 
+/** 线段 (ax,ay)→(bx,by) 到点 (cx,cy) 的最短距离平方（高速子弹用扫掠判定，避免从敌人身上"穿过"） */
+function segDistSq(ax: number, ay: number, bx: number, by: number, cx: number, cy: number): number {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const l2 = dx * dx + dy * dy;
+  let t = l2 > 0 ? ((cx - ax) * dx + (cy - ay) * dy) / l2 : 0;
+  if (t < 0) t = 0;
+  else if (t > 1) t = 1;
+  const px = ax + dx * t - cx;
+  const py = ay + dy * t - cy;
+  return px * px + py * py;
+}
+
 export class CombatSystem implements ICombatSystem {
   constructor(private readonly world: IWorld) {}
 
@@ -71,12 +86,14 @@ export class CombatSystem implements ICombatSystem {
       const p = list[i];
       if (!p.alive) continue;
 
-      // 追踪：玩家子弹朝最近的敌人转向
+      // 追踪：玩家子弹朝最近敌人的预判位置平滑转向（转向速率受 homing 限制）
       if (p.homing > 0 && p.owner === 'player') {
         const target = world.nearestEnemy(p.x, p.y, HOMING_RANGE, false);
         if (target) {
           const speed = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
-          const diff = angleDiff(p.facing, Math.atan2(target.y - p.y, target.x - p.x));
+          const tx = target.x + target.vx * HOMING_LEAD;
+          const ty = target.y + target.vy * HOMING_LEAD;
+          const diff = angleDiff(p.facing, Math.atan2(ty - p.y, tx - p.x));
           const maxTurn = p.homing * dt;
           p.facing += diff > maxTurn ? maxTurn : diff < -maxTurn ? -maxTurn : diff;
           p.vx = Math.cos(p.facing) * speed;
@@ -86,15 +103,29 @@ export class CombatSystem implements ICombatSystem {
 
       p.update(dt);
 
-      // 拖尾：每隔几帧在弹体后方留下一个消散的像素点；火球额外飘出火星
+      // 拖尾：箭矢每帧拖尾、其余每两帧；大号弹体（火球等）按放大倍数拉长拖尾；火球额外飘出火星
       const frame = world.time.frame + p.id;
-      if (frame % 2 === 0) {
+      const trailEvery = p.sprite === 'proj_arrow' ? 1 : 2;
+      if (frame % trailEvery === 0) {
         const color = TRAIL_COLORS[p.sprite];
-        if (color) world.fx.trail(p.x - Math.cos(p.facing) * p.radius, p.y - Math.sin(p.facing) * p.radius, color);
+        if (color) {
+          const back = p.radius + (p.scale - 1) * 3;
+          world.fx.trail(p.x - Math.cos(p.facing) * back, p.y - Math.sin(p.facing) * back, color);
+          if (p.scale > 1) {
+            const side = ((frame >> 1) & 1) === 0 ? 1 : -1;
+            world.fx.trail(p.x - Math.sin(p.facing) * p.radius * side, p.y + Math.cos(p.facing) * p.radius * side, color);
+          }
+        }
       }
       if (p.sprite === 'proj_fire' && frame % 6 === 0) world.fx.burst('ember', p.x, p.y);
 
-      let ended = map.blocksShot(Math.floor(p.x / TILE), Math.floor(p.y / TILE)) || p.life <= 0;
+      // 撞墙：除当前位置外再检查线段中点（高速子弹不会隔着薄墙穿过去）
+      const mx = (p.px + p.x) / 2;
+      const my = (p.py + p.y) / 2;
+      let ended =
+        map.blocksShot(Math.floor(p.x / TILE), Math.floor(p.y / TILE)) ||
+        map.blocksShot(Math.floor(mx / TILE), Math.floor(my / TILE)) ||
+        p.life <= 0;
       if (!ended) ended = p.owner === 'player' ? this.hitEnemies(p) : this.hitPlayer(p);
       if (ended) this.endProjectile(p);
     }
@@ -110,7 +141,8 @@ export class CombatSystem implements ICombatSystem {
       const dx = e.x - p.x;
       const dy = e.y - p.y;
       const r = p.radius + Math.max(e.hw, e.hh);
-      if (dx * dx + dy * dy > r * r) continue;
+      // 扫掠判定：用本帧移动轨迹（上一位置 → 当前位置）与敌人做线段碰撞，子弹再快也不会穿过小体型敌人
+      if (segDistSq(p.px, p.py, p.x, p.y, e.x, e.y) > r * r) continue;
       if (p.hitIds.indexOf(e.id) >= 0) continue;
       p.hitIds.push(e.id);
 
@@ -141,7 +173,7 @@ export class CombatSystem implements ICombatSystem {
   private hitPlayer(p: IProjectile): boolean {
     const player = this.world.player;
     const r = p.radius + player.hw;
-    if (distSq(p.x, p.y, player.x, player.y) > r * r) return false;
+    if (segDistSq(p.px, p.py, p.x, p.y, player.x, player.y) > r * r) return false;
     this.world.damage.damagePlayer(p.damage, p.from, 'projectile');
     return true;
   }

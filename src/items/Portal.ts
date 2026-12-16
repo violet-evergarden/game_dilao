@@ -10,7 +10,7 @@ export class Portal implements IPortal {
   readonly id: number;
   x: number;
   y: number;
-  radius = 14;
+  radius = 18;
   prompt: string;
   enabled = true;
   targetFloor: number;

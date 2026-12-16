@@ -522,6 +522,9 @@ export const RARITY_COLORS = ['#b9b7c4', '#8fd65a', '#73a9f2', '#b07cf0', '#ffd2
 
 export type WeaponKind = 'shortsword' | 'longsword' | 'bow' | 'staff' | 'fire';
 
+/** 人物四向朝向（跟随移动方向，用于选择高清人物精灵表） */
+export type ViewDir = 'down' | 'up' | 'left' | 'right';
+
 /** 武器的固定属性（data/weapons.ts）。 */
 export interface WeaponDef {
   kind: WeaponKind;
@@ -529,6 +532,11 @@ export interface WeaponDef {
   desc: string;
   /** 16×16 武器精灵 key */
   sprite: string;
+  /** 武器技能（右键 / Q 按住蓄力释放）的名称、说明、冷却与 HUD 图标 */
+  skillName: string;
+  skillDesc: string;
+  skillCooldown: number;
+  skillIcon: string;
   ranged: boolean;
   /** 伤害倍率（× 玩家攻击力） */
   damage: number;
@@ -863,8 +871,10 @@ export interface IPlayer extends IEntity {
   chargeTime: number;
   /** 剑气斩：剩余冷却（秒） */
   skillCooldown: number;
-  /** 剑气斩总冷却（秒），供 UI 显示 */
+  /** 武器技能总冷却（秒），供 UI 显示 */
   readonly skillCooldownMax: number;
+  /** 人物当前朝向（跟随移动方向；攻击时由瞄准方向决定） */
+  viewDir: ViewDir;
   dead: boolean;
   /** 当前武器 */
   readonly weapon: EquipmentInstance | null;
@@ -1113,7 +1123,9 @@ export interface IWeaponSystem {
   /** 距下次可攻击的剩余时间（秒） */
   cooldownRemaining(): number;
   update(dt: number): void;
-  /** 剑气斩：沿攻击方向发出一道剑气。chargeSec 为已蓄力秒数（0..SWORD_WAVE_MAX_CHARGE） */
+  /** 武器技能：按当前武器释放对应技能（无武器时释放剑气斩）。chargeSec 为已蓄力秒数（0..SWORD_WAVE_MAX_CHARGE） */
+  castWeaponSkill(chargeSec: number): void;
+  /** 剑气斩（短剑技能）：沿攻击方向发出一道剑气。chargeSec 为已蓄力秒数（0..SWORD_WAVE_MAX_CHARGE） */
   castSwordWave(chargeSec: number): void;
 }
 

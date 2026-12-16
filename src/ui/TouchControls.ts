@@ -45,7 +45,8 @@ export function drawTouchControls(
   sprites: ISpriteManager,
   joystick: JoystickView,
   attackHeld: boolean,
-  hasFocus: boolean
+  hasFocus: boolean,
+  skillIcon: string = 'skill_wave'
 ): void {
   // 摇杆：手指按下后出现在按下位置；空闲时在左下角画一个淡淡的提示圈
   if (joystick.active) {
@@ -68,6 +69,7 @@ export function drawTouchControls(
     // 身边有可交互物时，交互按钮高亮
     const highlight = name === 'interact' && hasFocus;
     PixelRenderer.circle(ctx, b.x, b.y, b.r, highlight ? UI_COLORS.accent : Palette.gray3, false);
-    sprites.draw(ctx, BUTTON_ICONS[name], b.x, b.y, { scale: BUTTON_ICON_SCALE[name] });
+    const icon = name === 'skill' ? skillIcon : BUTTON_ICONS[name];
+    sprites.draw(ctx, icon, b.x, b.y, { scale: BUTTON_ICON_SCALE[name] });
   }
 }

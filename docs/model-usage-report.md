@@ -1,7 +1,7 @@
 # 双模型调用统计报告
 
-- 生成时间：2026-12-16T16:04:56.986Z
-- 会话：`55870546-6026-4540-a206-c903b7389e8b`（已持续 198360 秒）
+- 生成时间：2026-12-16T17:18:47.015Z
+- 会话：`55870546-6026-4540-a206-c903b7389e8b`（已持续 202791 秒）
 - 数据来源：Claude Code 会话日志中 API 响应返回的 `model` 与 `usage` 字段（实际调用记录）。
 - 费用：按 `docs/model-prices.json` 的刊例单价估算（第三方汇总的官方刊例价（2026-12 上旬），未从官方页面直接核验；DeepSeek-Flash 按高峰价计，缓存写按输入价计），不是实际账单。
 
@@ -48,22 +48,27 @@
 | FEAT-SWORD-WAVE | Q 技能「剑气斩」：按住蓄力（最多 3 秒）松开沿攻击方向发出剑气，蓄力越久距离越远伤害越高；蓄力指示与 HUD 技能格；切换武器改键 R；触摸端新增月牙按钮 | standard | DeepSeek-Flash | DeepSeek-Flash（主会话） | — | — | — | — | — |  | ok |
 | FIX-BAG-RMB | 新增 HUD 可点击背包按钮（PC/触摸通用，触摸不触发摇杆）、剑气斩改为鼠标右键蓄力释放、补充蓄力中移动测试 | standard | DeepSeek-Flash | DeepSeek-Flash（主会话） | — | — | — | — | — |  | ok |
 | UPGRADE-BATCH | 全面优化批次：动态光照与漂浮尘埃、Boss 血条阶段刻度、wave 音效与环境音床、地刺陷阱、事件房神龛（泉水/祭坛/圣杯/锻造台）、永久成长（灵魂结晶+灵魂祭坛）、流派共鸣 | standard | DeepSeek-Flash | DeepSeek-Flash（主会话） | — | — | — | — | — |  | ok |
+| FEAT-WEAPON-SKILLS | 每把武器独立蓄力技能（剑气斩/旋风斩/箭雨/追踪魔弹/烈焰新星）、技能图标、短剑/长剑攻击距离提升、远程弹道扫掠碰撞与追踪预判优化 | standard | DeepSeek-Flash | DeepSeek-Flash（主会话） | — | — | — | — | — |  | ok |
+| FEAT-PLAYER-HD-TILES | 主角升级为 24×24 三向 17 帧高清精灵（正/背/侧，6 帧步态），朝向跟随移动方向；地图瓦片对比度重做 + 贴墙投影/墙沿高光 | standard | DeepSeek-Flash | DeepSeek-Flash（主会话） | — | — | — | — | — |  | ok |
+| FEAT-SHOP-SELL-HUD | 商店出售功能（装备四成/道具三成半，双标签页 UI）、HUD 右侧人物属性面板、道具品质格与悬停提示、背包悬停预览/共鸣进度/重排；Boss 奖励安全落点修复 | standard | DeepSeek-Flash | DeepSeek-Flash（主会话） | — | — | — | — | — |  | ok |
+| UI-UX-UPGRADE | UI/UX 视觉升级：统一设计规范 theme/UIKit（石质面板、暗金边框、金饰、按钮、品质格、提示框、进度条、按键帽），主菜单/HUD/背包/升级三选一/商店/地图/暂停/结算/设置/说明/祭坛全部界面重做；修复 PixelFont 缩放居中偏移 | standard | DeepSeek-Flash | DeepSeek-Flash（主会话） | — | — | — | — | — |  | ok |
+| THREE-RENDERER | Three.js 世界渲染层：正交相机 2D 像素渲染（分块地形 CanvasTexture 网格、精灵池、像素点云粒子/刀光/闪电、飘字/圆环/预警精灵、动态光照与迷雾覆盖层），WebGL 失败自动回退 Canvas2D；逻辑分辨率渲染 + CSS pixelated 放大 | architecture | DeepSeek-Flash | DeepSeek-Flash（主会话） | — | — | — | — | — |  | ok |
 
 ## 任务占比（按任务数）
 
 | 模型 | 任务数 | 占比 |
 |---|---:|---:|
-| DeepSeek-Flash | 25 | 64.1% |
-| MiniMax-M4 | 14 | 35.9% |
-| 合计 | 39 | 100% |
+| DeepSeek-Flash | 30 | 68.2% |
+| MiniMax-M4 | 14 | 31.8% |
+| 合计 | 44 | 100% |
 
 ## Token 与费用（全部实际调用）
 
 | 模型 | 来源 | 调用 | 输入 | 输出 | 缓存读 | 缓存写 | 估算费用 |
 |---|---|---:|---:|---:|---:|---:|---:|
 | DeepSeek-Flash | 子 Agent | 434 | 1,385,333 | 1,556,880 | 44,341,504 | 0 | 16.9994 CNY |
-| DeepSeek-Flash | 主会话 | 348 | 2,860,775 | 418,779 | 228,860,032 | 0 | 18.2262 CNY |
-| DeepSeek-Flash | **合计** | 782 | 4,246,108 | 1,975,659 | 273,201,536 | 0 | **35.2255 CNY** |
+| DeepSeek-Flash | 主会话 | 596 | 3,276,014 | 740,626 | 321,002,880 | 0 | 25.3172 CNY |
+| DeepSeek-Flash | **合计** | 1030 | 4,661,347 | 2,297,506 | 365,344,384 | 0 | **42.3165 CNY** |
 | MiniMax-M3.1-Flash | 子 Agent | 1 | 14,672 | 5 | 128 | 0 | — |
 | MiniMax-M3.1-Flash | 主会话 | 0 | 0 | 0 | 0 | 0 | — |
 | MiniMax-M3.1-Flash | **合计** | 1 | 14,672 | 5 | 128 | 0 | **—** |
@@ -73,12 +78,12 @@
 
 ## 指标
 
-- 任务总数：39
-- DeepSeek-Flash 任务占比：64.1%
-- MiniMax-M4 任务占比：35.9%
+- 任务总数：44
+- DeepSeek-Flash 任务占比：68.2%
+- MiniMax-M4 任务占比：31.8%
 - 模型升级次数：0
 - 失败任务数：2
-- 任务成功率：94.9%
+- 任务成功率：95.5%
 
 ## 其他调用（探测等无任务头的子 Agent，不计入任务数）
 

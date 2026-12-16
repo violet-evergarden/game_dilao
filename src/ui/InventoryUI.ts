@@ -1,28 +1,34 @@
 /**
  * 背包界面（逻辑画布 640×360）：
- * 暗黑 2 式纸娃娃装备栏、背包格（显示容量）、道具图标（含层数）、完整属性面板、当前武器面板、
- * 选中物品详情与操作（装备 / 卸下 / 丢弃，支持回车快捷操作）、背包装备与当前装备的对比、已获强化一览。
+ * 左列：暗黑 2 式纸娃娃装备栏（角色预览 + 品质格）+ 背包格 + 道具格（6 列 × 4 行，品质框 + 层数角标）；
+ * 中列：完整属性面板（2 列 14 项）+ 流派共鸣标签 + 当前武器面板（含武器技能）；
+ * 右列：详情面板（悬停快速预览 / 点击选中；装备对比用绿 / 红显示增减；道具显示流派凑数进度）+ 已获强化。
+ * 操作：点击选中，悬停预览；装备 / 卸下 / 丢弃按钮或回车快捷操作；I / B / Esc / 关闭按钮退出。
  */
-import { RARITY_COLORS } from '../core/contracts';
+import { RARITY_COLORS, RARITY_NAMES } from '../core/contracts';
 import type { EquipmentInstance, EquipSlot, IInput, IScreen, IWorld, StatMods } from '../core/contracts';
 import { ITEM_BY_ID } from '../data/items';
 import { UPGRADE_BY_ID } from '../data/upgrades';
 import { WEAPON_DEFS } from '../data/weapons';
 import { fmt } from '../core/math';
 import { describeMods } from '../items/Equipment';
-import { getActiveResonances } from '../items/ItemSystem';
-import { Palette, UI_COLORS } from '../renderer/Palette';
+import { RESONANCES, getActiveResonances, tagCount } from '../items/ItemSystem';
+import { playerSheet } from '../renderer/playerView';
 import { PixelFont } from '../renderer/PixelFont';
 import { PixelRenderer } from '../renderer/PixelRenderer';
 import { wrapText } from './LevelUpUI';
-import { button, dim, hit, panel, pointer, text } from './UIKit';
+import { THEME, TAG_NAMES, SCHOOL_COLORS, rarityColor } from './theme';
+import { button, countBadge, dim, hit, panel, pointer, slotFrame, tagChip, text } from './UIKit';
 
 const X = 24;
 const Y = 14;
 const W = 592;
 const H = 332;
 const SLOT = 16;
-const STEP = 20;
+const BAG_STEP = 20;
+const ITEM_STEP = 19;
+const ITEM_COLS = 6;
+const ITEM_ROWS = 4;
 
 type Selection = { kind: 'slot'; slot: EquipSlot } | { kind: 'bag'; inst: EquipmentInstance } | { kind: 'item'; id: string };
 
@@ -45,33 +51,21 @@ const MOD_DISPLAY: { key: keyof StatMods; label: string; pct?: boolean }[] = [
   { key: 'goldBonus', label: '金币', pct: true },
 ];
 
-/** 道具标签的中文名（展示"流派"用） */
-const TAG_NAMES: Record<string, string> = {
-  might: '力量',
-  vitality: '生命',
-  haste: '急速',
-  swift: '迅捷',
-  crit: '暴击',
-  fire: '火焰',
-  frost: '冰霜',
-  storm: '雷电',
-  summon: '召唤',
-  guard: '守护',
-  gold: '财富',
-  luck: '幸运',
-  poison: '毒素',
-};
-
-const GREEN = '#8fd65a';
-const RED = '#f0705a';
+/** 武器技能在面板里的强调色 */
+function skillColor(kind: string): string {
+  return kind === 'fire' ? SCHOOL_COLORS.fire : kind === 'staff' ? SCHOOL_COLORS.storm : kind === 'bow' ? SCHOOL_COLORS.swift : kind === 'longsword' ? SCHOOL_COLORS.guard : SCHOOL_COLORS.haste;
+}
 
 export class InventoryUI implements IScreen {
   private sel: Selection | null = null;
+  /** 本帧鼠标悬停的条目（用于快速预览详情） */
+  private hoverSel: Selection | null = null;
 
   constructor(private readonly world: IWorld, private readonly input: IInput) {}
 
   onShow(): void {
     this.sel = null;
+    this.hoverSel = null;
   }
 
   update(): void {}
@@ -82,99 +76,115 @@ export class InventoryUI implements IScreen {
     const sp = w.sprites;
     const ptr = pointer(this.input);
     const st = p.stats;
+    this.hoverSel = null;
 
-    dim(ctx, 0.55);
+    dim(ctx, 0.62);
     panel(ctx, X, Y, W, H);
-    text(ctx, '背包', X + 12, Y + 9, { color: UI_COLORS.accent });
-    // 容量与操作提示
+    // 标题栏
+    PixelRenderer.fillRect(ctx, X + 1, Y + 1, W - 2, 28, THEME.panelRaised);
+    PixelRenderer.fillRect(ctx, X + 2, Y + 2, W - 4, 1, '#463c5c');
+    PixelRenderer.fillRect(ctx, X + 2, Y + 29, W - 4, 1, THEME.border);
+    PixelRenderer.fillRect(ctx, X + 2, Y + 30, W - 4, 1, '#0d0b14');
+    text(ctx, '背包', X + 14, Y + 4, { color: THEME.accent, scale: 2 });
     const bagCount = w.items.bag.length;
-    text(ctx, `容量 ${bagCount}/${w.items.bagCapacity}`, X + 50, Y + 9, {
-      color: bagCount >= w.items.bagCapacity ? RED : UI_COLORS.textDim,
+    text(ctx, `容量 ${bagCount}/${w.items.bagCapacity}`, X + 72, Y + 10, {
+      color: bagCount >= w.items.bagCapacity ? THEME.danger : THEME.textDim,
     });
-    text(ctx, '选中后按回车或点按钮操作', X + 124, Y + 9, { color: Palette.gray2 });
-    if (button(ctx, ptr, X + W - 66, Y + 6, 56, 20, '关闭') || this.input.state.cancel || this.input.state.inventory) {
+    text(ctx, '悬停预览 · 点击选中 · 回车快捷操作', X + 170, Y + 10, { color: THEME.textMuted });
+    if (button(ctx, ptr, X + W - 62, Y + 4, 52, 20, '关闭', { compact: true }) || this.input.state.cancel || this.input.state.inventory) {
       w.events.emit('cmd:back');
       return;
     }
 
-    // ---- 左列：暗黑 2 式纸娃娃装备栏（角色预览居中，装备格环绕四周） ----
-    text(ctx, '装备', X + 14, Y + 38, { color: UI_COLORS.textDim });
-    // 中央角色预览（3 倍像素）+ 脚下阴影
-    PixelRenderer.shadow(ctx, X + 76, Y + 126, 36);
-    sp.drawAnim(ctx, p.sprite, p.anim, X + 76, Y + 126, { flipX: Math.cos(p.facing) < 0, scale: 3 });
+    // ---- 左列：暗黑 2 式纸娃娃装备栏 ----
+    text(ctx, '装备', X + 12, Y + 34, { color: THEME.accent });
+    PixelRenderer.shadow(ctx, X + 82, Y + 122, 30);
+    const view = playerSheet(p.viewDir ?? 'down');
+    sp.drawAnim(ctx, view.sheet, p.anim, X + 82, Y + 122, { flipX: view.flipX, scale: 2 });
 
-    // 槽位位置与空槽提示图标：饰品在上排两侧，武器在左右两侧，护甲在下方
     const SLOT_POS: Record<EquipSlot, [number, number, string]> = {
-      accessory0: [X + 20, Y + 56, 'ui_star'],
-      accessory1: [X + 112, Y + 56, 'ui_star'],
-      weapon0: [X + 8, Y + 94, 'ui_sword'],
-      weapon1: [X + 124, Y + 94, 'ui_sword'],
-      armor: [X + 68, Y + 136, 'ui_def'],
+      accessory0: [X + 16, Y + 48, 'ui_star'],
+      accessory1: [X + 126, Y + 48, 'ui_star'],
+      weapon0: [X + 4, Y + 82, 'ui_sword'],
+      weapon1: [X + 138, Y + 82, 'ui_sword'],
+      armor: [X + 71, Y + 128, 'ui_def'],
     };
     for (const slot of SLOTS) {
       const [sx, sy, hint] = SLOT_POS[slot];
       const inst = this.slotItem(slot);
       const selected = this.sel?.kind === 'slot' && this.sel.slot === slot;
-      sp.draw(ctx, selected ? 'ui_slot_sel' : 'ui_slot', sx, sy);
+      const hovered = !!inst && hit(ptr, sx, sy, SLOT, SLOT);
+      const isActiveWeapon = (slot === 'weapon0' && p.activeWeapon === 0) || (slot === 'weapon1' && p.activeWeapon === 1);
       if (inst) {
+        slotFrame(ctx, sp, sx, sy, { selected, hovered, rarity: inst.rarity });
         sp.draw(ctx, inst.sprite, sx + 8, sy + 8);
-        // 右下角稀有度宝石
-        PixelRenderer.fillRect(ctx, sx + 12, sy + 12, 3, 3, Palette.black);
-        PixelRenderer.fillRect(ctx, sx + 13, sy + 13, 2, 2, RARITY_COLORS[inst.rarity]);
+        if (isActiveWeapon) {
+          PixelRenderer.fillRect(ctx, sx + 1, sy - 3, 14, 2, THEME.accent);
+          PixelRenderer.fillRect(ctx, sx + 7, sy - 4, 2, 2, THEME.accent);
+        }
       } else {
+        sp.draw(ctx, selected ? 'ui_slot_sel' : 'ui_slot', sx, sy);
         ctx.globalAlpha = 0.28;
         sp.draw(ctx, hint, sx + 8, sy + 8);
         ctx.globalAlpha = 1;
       }
-      if (hit(ptr, sx, sy, SLOT, SLOT) && ptr.pressed) this.select({ kind: 'slot', slot });
+      if (hit(ptr, sx, sy, SLOT, SLOT)) {
+        if (inst) this.hoverSel = { kind: 'slot', slot };
+        if (ptr.pressed) this.select({ kind: 'slot', slot });
+      }
     }
     // 槽位小标签（当前生效的武器槽用高亮色标出）
-    text(ctx, '饰品', X + 28, Y + 74, { color: Palette.gray2 });
-    text(ctx, '饰品', X + 120, Y + 74, { color: Palette.gray2 });
-    text(ctx, '主武', X + 8, Y + 112, { color: p.activeWeapon === 0 ? UI_COLORS.accent : Palette.gray2 });
-    text(ctx, '副武', X + 124, Y + 112, { color: p.activeWeapon === 1 ? UI_COLORS.accent : Palette.gray2 });
-    text(ctx, '护甲', X + 76, Y + 154, { color: Palette.gray2 });
+    text(ctx, '饰品', X + 22, Y + 66, { color: THEME.textMuted });
+    text(ctx, '饰品', X + 124, Y + 66, { color: THEME.textMuted });
+    text(ctx, '主武', X + 4, Y + 100, { color: p.activeWeapon === 0 ? THEME.accent : THEME.textMuted });
+    text(ctx, '副武', X + 138, Y + 100, { color: p.activeWeapon === 1 ? THEME.accent : THEME.textMuted });
+    text(ctx, '护甲', X + 76, Y + 146, { color: THEME.textMuted });
 
-    // 背包格
-    text(ctx, '背包', X + 14, Y + 164, { color: UI_COLORS.textDim });
+    // 背包格（4 × 2）
+    text(ctx, `背包 ${bagCount}/${w.items.bagCapacity}`, X + 12, Y + 160, { color: THEME.accent });
     const bag = w.items.bag;
     for (let i = 0; i < w.items.bagCapacity; i++) {
-      const bx = X + 14 + (i % 4) * STEP;
-      const by = Y + 182 + Math.floor(i / 4) * STEP;
+      const bx = X + 12 + (i % 4) * BAG_STEP;
+      const by = Y + 176 + Math.floor(i / 4) * BAG_STEP;
       const inst = bag[i] ?? null;
       const selected = inst !== null && this.sel?.kind === 'bag' && this.sel.inst === inst;
-      sp.draw(ctx, selected ? 'ui_slot_sel' : 'ui_slot', bx, by);
+      const hovered = inst !== null && hit(ptr, bx, by, SLOT, SLOT);
       if (inst) {
+        slotFrame(ctx, sp, bx, by, { selected, hovered, rarity: inst.rarity });
         sp.draw(ctx, inst.sprite, bx + 8, by + 8);
-        PixelRenderer.fillRect(ctx, bx + 12, by + 12, 3, 3, Palette.black);
-        PixelRenderer.fillRect(ctx, bx + 13, by + 13, 2, 2, RARITY_COLORS[inst.rarity]);
+      } else {
+        sp.draw(ctx, 'ui_slot', bx, by);
+        ctx.globalAlpha = 0.2;
+        sp.draw(ctx, 'ui_bag', bx + 8, by + 8);
+        ctx.globalAlpha = 1;
       }
+      if (hovered) this.hoverSel = { kind: 'bag', inst: inst as EquipmentInstance };
       if (inst && hit(ptr, bx, by, SLOT, SLOT) && ptr.pressed) this.select({ kind: 'bag', inst });
     }
 
-    // 道具（9 列 × 最多 4 行），每种右下角标层数
+    // 道具格（6 列 × 4 行 = 最多 24 种）：品质框 + 层数角标
     const items = w.items.items;
-    text(ctx, `道具 ${items.length}`, X + 14, Y + 228, { color: UI_COLORS.textDim });
-    for (let i = 0; i < items.length && i < 36; i++) {
-      const ix = X + 14 + (i % 9) * 14;
-      const iy = Y + 246 + Math.floor(i / 9) * 14;
+    text(ctx, `道具 ${items.length}`, X + 12, Y + 222, { color: THEME.accent });
+    for (let i = 0; i < items.length && i < ITEM_COLS * ITEM_ROWS; i++) {
+      const ix = X + 12 + (i % ITEM_COLS) * ITEM_STEP;
+      const iy = Y + 238 + Math.floor(i / ITEM_COLS) * ITEM_STEP;
+      const def = ITEM_BY_ID[items[i].id];
       const selected = this.sel?.kind === 'item' && this.sel.id === items[i].id;
-      if (selected) sp.draw(ctx, 'ui_slot_sel', ix - 2, iy - 2);
-      sp.draw(ctx, `item_${items[i].id}`, ix + 6, iy + 6);
-      if (items[i].count > 1) {
-        // 层数角标（用极小的 1 像素数字太挤，直接叠一个小方块 + 数字放在格子右上角）
-        text(ctx, String(items[i].count), ix + 12, iy - 2, { align: 'right', color: UI_COLORS.accent });
-      }
-      if (hit(ptr, ix, iy, 12, 12) && ptr.pressed) this.select({ kind: 'item', id: items[i].id });
+      const hovered = hit(ptr, ix, iy, SLOT, SLOT);
+      slotFrame(ctx, sp, ix, iy, { selected, hovered, rarity: def ? def.rarity : undefined });
+      sp.draw(ctx, `item_${items[i].id}`, ix + 8, iy + 8);
+      countBadge(ctx, ix, iy, items[i].count);
+      if (hovered) this.hoverSel = { kind: 'item', id: items[i].id };
+      if (hit(ptr, ix, iy, SLOT, SLOT) && ptr.pressed) this.select({ kind: 'item', id: items[i].id });
     }
 
     // ---- 中列：属性面板 ----
-    const ax = X + 156;
-    text(ctx, '属性', ax, Y + 38, { color: UI_COLORS.textDim });
+    const ax = X + 164;
+    text(ctx, '属性', ax, Y + 34, { color: THEME.accent });
     const reduce = Math.round((st.defense / (st.defense + 20)) * 100);
     const perSec = p.weapon && p.weapon.kind ? 1 / (WEAPON_DEFS[p.weapon.kind].cooldown / Math.max(0.1, st.attackSpeed)) : 0;
-    const left: [string, string][] = [
-      ['生命', `${p.hp}/${st.maxHp}`],
+    const left: [string, string, string?][] = [
+      ['生命', `${Math.max(0, Math.ceil(p.hp))}/${st.maxHp}`, THEME.hpLight],
       ['攻击力', `${Math.round(st.attack)}`],
       ['攻击速度', `${Math.round(st.attackSpeed * 100)}%`],
       ['移动速度', `${Math.round(st.moveSpeed)}`],
@@ -193,58 +203,71 @@ export class InventoryUI implements IScreen {
     ];
     const ROW = 15;
     for (let i = 0; i < left.length; i++) {
-      const ly = Y + 58 + i * ROW;
-      text(ctx, left[i][0], ax, ly, { color: UI_COLORS.textDim });
-      text(ctx, left[i][1], ax + 94, ly, { align: 'right' });
-      text(ctx, right[i][0], ax + 112, ly, { color: UI_COLORS.textDim });
-      text(ctx, right[i][1], ax + 222, ly, { align: 'right' });
+      const ly = Y + 52 + i * ROW;
+      if (i % 2 === 0) {
+        ctx.globalAlpha = 0.35;
+        PixelRenderer.fillRect(ctx, ax - 4, ly - 2, 218, 14, '#241f30');
+        ctx.globalAlpha = 1;
+      }
+      text(ctx, left[i][0], ax, ly, { color: THEME.textDim });
+      text(ctx, left[i][1], ax + 88, ly, { align: 'right', color: left[i][2] ?? THEME.text });
+      text(ctx, right[i][0], ax + 98, ly, { color: THEME.textDim });
+      text(ctx, right[i][1], ax + 214, ly, { align: 'right', color: THEME.text });
     }
-    // 流派共鸣：某个标签的道具凑够件数时激活额外加成
+
+    // 流派共鸣：已激活的用流派色标签显示
+    text(ctx, '共鸣', ax, Y + 160, { color: THEME.textDim });
     const res = getActiveResonances(w.items.items);
     if (res.length > 0) {
-      text(ctx, '共鸣', ax, Y + 160, { color: UI_COLORS.textDim });
-      let rx = ax + 30;
-      for (let i = 0; i < res.length && i < 4; i++) {
-        text(ctx, res[i].name.replace('共鸣', ''), rx, Y + 160, { color: UI_COLORS.accent });
-        rx += res[i].name.length * 12 - 4;
+      let rx = ax + 32;
+      for (let i = 0; i < res.length && i < 3; i++) {
+        const label = res[i].name.replace('共鸣', '');
+        const col = SCHOOL_COLORS[res[i].tag];
+        tagChip(ctx, rx, Y + 159, label, col, true);
+        rx += PixelFont.measure(label) + 16;
       }
+    } else {
+      text(ctx, '未激活（凑齐同流派道具可触发）', ax + 32, Y + 160, { color: THEME.textMuted });
     }
 
     // 当前武器面板
-    const wy = Y + 176;
-    panel(ctx, ax - 4, wy, 230, 92, { fill: Palette.black, border: Palette.gray1, innerLine: false });
+    const wy = Y + 180;
+    panel(ctx, ax - 4, wy, 234, 102, { fill: '#14101c', border: THEME.border, innerLine: false, shadow: false, corners: false });
     const inst = p.weapon;
     const def = inst && inst.kind ? WEAPON_DEFS[inst.kind] : null;
     if (inst && def) {
-      sp.draw(ctx, def.sprite, ax + 20, wy + 22);
-      text(ctx, inst.name, ax + 40, wy + 12, { color: RARITY_COLORS[inst.rarity] });
+      sp.draw(ctx, def.sprite, ax + 14, wy + 20);
+      text(ctx, inst.name, ax + 34, wy + 8, { color: rarityColor(inst.rarity) });
+      text(ctx, RARITY_NAMES[inst.rarity], ax + 226, wy + 8, { align: 'right', color: rarityColor(inst.rarity) });
       const dmg = Math.max(1, Math.round(st.attack * def.damage));
       const critDmg = Math.max(1, Math.round(st.attack * def.damage * st.critDamage));
       const interval = def.cooldown / Math.max(0.1, st.attackSpeed);
-      text(ctx, `每次伤害 ${dmg}（暴击 ${critDmg}）`, ax + 8, wy + 34, { color: UI_COLORS.text });
-      text(ctx, `攻击间隔 ${interval.toFixed(2)} 秒 · 每秒 ${perSec.toFixed(1)} 次`, ax + 8, wy + 48, { color: UI_COLORS.textDim });
+      text(ctx, `每次伤害 ${dmg}（暴击 ${critDmg}）`, ax + 6, wy + 30, { color: THEME.text });
+      text(ctx, `攻击间隔 ${interval.toFixed(2)} 秒 · 每秒 ${perSec.toFixed(1)} 次`, ax + 6, wy + 44, { color: THEME.textDim });
       const kindText = def.ranged ? `远程 · 射程 ${def.range}` : `近战 · 范围 ${def.range}`;
-      text(ctx, `${kindText} · 击退 ${def.knockback}`, ax + 8, wy + 62, { color: UI_COLORS.textDim });
+      text(ctx, `${kindText} · 击退 ${def.knockback}`, ax + 6, wy + 58, { color: THEME.textDim });
       const dps = perSec * dmg;
-      text(ctx, `秒伤约 ${Math.round(dps)}`, ax + 8, wy + 76, { color: UI_COLORS.accent });
+      text(ctx, `秒伤约 ${Math.round(dps)}`, ax + 6, wy + 72, { color: THEME.accent });
+      text(ctx, `技能：${def.skillName}（右键 / Q 蓄力）`, ax + 6, wy + 86, { color: skillColor(def.kind) });
     } else {
-      text(ctx, '当前武器：空手', ax + 8, wy + 12, { color: UI_COLORS.textDim });
-      text(ctx, '去宝箱或商店找一把武器吧', ax + 8, wy + 30, { color: Palette.gray2 });
+      text(ctx, '当前武器：空手', ax + 6, wy + 12, { color: THEME.textDim });
+      text(ctx, '去宝箱或商店找一把武器吧', ax + 6, wy + 30, { color: THEME.textMuted });
     }
 
-    // ---- 右列：详情面板 ----
+    // ---- 右列：详情面板（悬停优先，其次选中）----
     const dx = X + 390;
-    const dy = Y + 38;
+    const dy = Y + 34;
     const dw = 190;
-    const dh = 172;
-    panel(ctx, dx, dy, dw, dh, { fill: Palette.black, border: Palette.gray1, innerLine: false });
+    const dh = 184;
+    panel(ctx, dx, dy, dw, dh, { fill: '#14101c', border: THEME.border, innerLine: false, shadow: false, corners: false });
     this.renderDetail(ctx, ptr, dx, dy, dw, dh);
 
     // ---- 右下：已获强化一览 ----
     const ux = dx;
-    const uy = Y + 220;
-    panel(ctx, ux, uy, dw, 98, { fill: Palette.black, border: Palette.gray1, innerLine: false });
-    text(ctx, '已获强化', ux + 8, uy + 6, { color: UI_COLORS.textDim });
+    const uy = Y + 224;
+    panel(ctx, ux, uy, dw, 96, { fill: '#14101c', border: THEME.border, innerLine: false, shadow: false, corners: false });
+    text(ctx, '已获强化', ux + 8, uy + 6, { color: THEME.accent });
+    PixelRenderer.fillRect(ctx, ux + 6, uy + 19, dw - 12, 1, THEME.border);
     const ups: string[] = [];
     for (const [id, lv] of Object.entries(p.upgrades)) {
       if (lv <= 0) continue;
@@ -252,70 +275,128 @@ export class InventoryUI implements IScreen {
       if (u) ups.push(`${u.name}${lv > 1 ? ` ×${lv}` : ''}`);
     }
     if (ups.length === 0) {
-      text(ctx, '升级后在这里查看', ux + 8, uy + 24, { color: Palette.gray2 });
+      text(ctx, '升级后在这里查看', ux + 8, uy + 26, { color: THEME.textMuted });
     } else {
       const lines = wrapText(ups.join('  '), dw - 16);
       for (let i = 0; i < lines.length && i < 5; i++) {
-        text(ctx, lines[i], ux + 8, uy + 24 + i * 14, { color: UI_COLORS.text });
+        text(ctx, lines[i], ux + 8, uy + 26 + i * 14, { color: THEME.text });
       }
     }
   }
 
   private renderDetail(ctx: CanvasRenderingContext2D, ptr: ReturnType<typeof pointer>, dx: number, dy: number, dw: number, dh: number): void {
     const w = this.world;
-    const p = w.player;
     const confirm = this.input.state.confirm;
-    if (!this.sel) {
-      text(ctx, '点击装备或道具', dx + 12, dy + 60, { color: Palette.gray2 });
-      text(ctx, '查看详情与对比', dx + 12, dy + 76, { color: Palette.gray2 });
+    const sel = this.hoverSel ?? this.sel;
+    if (!sel) {
+      // 空状态：徽记 + 提示 + 品质颜色图例
+      const sp = w.sprites;
+      ctx.globalAlpha = 0.35;
+      sp.draw(ctx, 'ui_bag', dx + dw / 2, dy + 40, { scale: 2 });
+      ctx.globalAlpha = 1;
+      text(ctx, '点击装备或道具查看详情', dx + 12, dy + 66, { color: THEME.textDim });
+      text(ctx, '鼠标悬停可快速预览', dx + 12, dy + 82, { color: THEME.textMuted });
+      text(ctx, '品质', dx + 12, dy + 112, { color: THEME.textMuted });
+      for (let i = 0; i < 5; i++) {
+        const lx = dx + 12 + i * 34;
+        PixelRenderer.fillRect(ctx, lx, dy + 128, 12, 6, RARITY_COLORS[i]);
+        PixelRenderer.rect(ctx, lx, dy + 128, 12, 6, THEME.shadow);
+        text(ctx, RARITY_NAMES[i], lx, dy + 138, { color: THEME.textDim });
+      }
       return;
     }
-    const sel = this.sel;
     if (sel.kind === 'item') {
       const def = ITEM_BY_ID[sel.id];
+      if (!def) return;
       const count = w.items.count(sel.id);
-      text(ctx, `${def.name}${count > 1 ? ` ×${count}` : ''}`, dx + 8, dy + 8, { color: RARITY_COLORS[def.rarity] });
-      // 流派标签
-      const tags = def.tags.map((t) => TAG_NAMES[t] ?? t).join(' · ');
-      text(ctx, `流派：${tags}`, dx + 8, dy + 24, { color: UI_COLORS.accent });
+      text(ctx, `${def.name}${count > 1 ? ` ×${count}` : ''}`, dx + 8, dy + 7, { color: rarityColor(def.rarity) });
+      text(ctx, `道具 · ${RARITY_NAMES[def.rarity]}`, dx + 8, dy + 23, { color: THEME.textDim });
+      PixelRenderer.fillRect(ctx, dx + 8, dy + 37, dw - 16, 1, '#2a2436');
+      // 流派标签 + 共鸣凑数进度
+      let cx = dx + 8;
+      let cy = dy + 42;
+      for (const tg of def.tags) {
+        const res = RESONANCES.find((r) => r.tag === tg);
+        const have = tagCount(w.items.items, tg);
+        const label = res ? `${TAG_NAMES[tg]} ${have}/${res.need}` : TAG_NAMES[tg];
+        const cw = PixelFont.measure(label) + 12;
+        if (cx + cw > dx + dw - 8) {
+          cx = dx + 8;
+          cy += 16;
+        }
+        tagChip(ctx, cx, cy, label, SCHOOL_COLORS[tg], res ? have >= res.need : true);
+        cx += cw + 4;
+      }
+      let ty = cy + 20;
       const lines = wrapText(def.desc, dw - 16);
-      for (let i = 0; i < lines.length && i < 4; i++) text(ctx, lines[i], dx + 8, dy + 42 + i * 14, { color: UI_COLORS.text });
-      text(ctx, `持有层数 ${count}/${def.maxStacks}`, dx + 8, dy + dh - 20, { color: UI_COLORS.textDim });
+      for (let i = 0; i < lines.length && i < 4; i++) {
+        text(ctx, lines[i], dx + 8, ty, { color: THEME.text });
+        ty += 14;
+      }
+      if (def.mods) {
+        const m = wrapText(`${describeMods(def.mods)}（每层）`, dw - 16);
+        ty += 2;
+        for (let i = 0; i < m.length && i < 2; i++) {
+          text(ctx, m[i], dx + 8, ty, { color: THEME.good });
+          ty += 14;
+        }
+      }
+      text(ctx, `持有层数 ${count}/${def.maxStacks}`, dx + 8, dy + dh - 20, { color: THEME.textDim });
       return;
     }
 
     const inst = sel.kind === 'slot' ? this.slotItem(sel.slot) : sel.inst;
-    if (!inst) {
-      this.sel = null;
-      return;
-    }
-    text(ctx, inst.name, dx + 8, dy + 6, { color: RARITY_COLORS[inst.rarity] });
+    if (!inst) return;
+    text(ctx, inst.name, dx + 8, dy + 6, { color: rarityColor(inst.rarity) });
+    const slotName: Record<EquipSlot, string> = { weapon0: '主武器', weapon1: '副武器', armor: '护甲', accessory0: '饰品1', accessory1: '饰品2' };
+    const typeName = inst.slot === 'weapon' ? '武器' : inst.slot === 'armor' ? '护甲' : '饰品';
+    const typeLine = sel.kind === 'slot' ? `${RARITY_NAMES[inst.rarity]} · ${slotName[sel.slot]}` : `${RARITY_NAMES[inst.rarity]} · ${typeName}`;
+    text(ctx, typeLine, dx + 8, dy + 22, { color: rarityColor(inst.rarity) });
+    PixelRenderer.fillRect(ctx, dx + 8, dy + 36, dw - 16, 1, '#2a2436');
+
+    let ty = dy + 41;
     const mods = describeMods(inst.mods);
     const modLines = mods ? wrapTokens(mods, dw - 16) : [];
-    for (let i = 0; i < modLines.length && i < 2; i++) text(ctx, modLines[i], dx + 8, dy + 22 + i * 13, { color: UI_COLORS.text });
-    const descY = dy + 22 + Math.min(modLines.length, 2) * 13 + 1;
+    for (let i = 0; i < modLines.length && i < 3; i++) {
+      text(ctx, modLines[i], dx + 8, ty, { color: THEME.text });
+      ty += 13;
+    }
     if (inst.desc) {
       const descLines = wrapText(inst.desc, dw - 16);
-      for (let i = 0; i < descLines.length && i < 2; i++) text(ctx, descLines[i], dx + 8, descY + i * 13, { color: Palette.gray3 });
+      for (let i = 0; i < descLines.length && i < 2; i++) {
+        text(ctx, descLines[i], dx + 8, ty, { color: THEME.textDim });
+        ty += 13;
+      }
+    }
+    if (sel.kind === 'slot' && inst.kind) {
+      const d = WEAPON_DEFS[inst.kind];
+      ty += 2;
+      text(ctx, `技能：${d.skillName}`, dx + 8, ty, { color: skillColor(inst.kind) });
+      ty += 13;
+      const skillLines = wrapText(d.skillDesc, dw - 16);
+      for (let i = 0; i < skillLines.length && i < 2; i++) {
+        text(ctx, skillLines[i], dx + 8, ty, { color: THEME.textDim });
+        ty += 13;
+      }
     }
 
     const by = dy + dh - 28;
     if (sel.kind === 'bag') {
       // 背包装备：显示与将要替换的当前装备的对比
-      this.renderCompare(ctx, inst, dx, dy + 86, dw);
-      if (button(ctx, ptr, dx + 8, by, 64, 20, '装备') || confirm) {
+      this.renderCompare(ctx, inst, dx, dy + 108, dw);
+      if (button(ctx, ptr, dx + 8, by, 64, 22, '装备', { primary: true, compact: true }) || (confirm && this.sel?.kind === 'bag')) {
         w.items.equip(inst);
         w.audio.play('uiOk');
         this.sel = null;
       }
-      if (button(ctx, ptr, dx + 80, by, 64, 20, '丢弃')) {
+      if (button(ctx, ptr, dx + 78, by, 64, 22, '丢弃', { danger: true, compact: true })) {
         w.items.removeFromBag(inst);
-        w.dropEquipment(inst, p.x, p.y + 14);
+        w.dropEquipment(inst, w.player.x, w.player.y + 14);
         w.audio.play('uiBack');
         this.sel = null;
       }
-    } else {
-      if (button(ctx, ptr, dx + 80, by, 64, 20, '卸下') || confirm) {
+    } else if (sel.kind === 'slot') {
+      if (button(ctx, ptr, dx + 62, by, 66, 22, '卸下', { primary: true, compact: true }) || (confirm && this.sel?.kind === 'slot')) {
         if (w.items.unequip(sel.slot)) w.audio.play('uiOk');
         else w.events.emit('ui:toast', { text: '背包已满' });
       }
@@ -328,7 +409,8 @@ export class InventoryUI implements IScreen {
     const old = this.slotItem(target);
     const slotName: Record<EquipSlot, string> = { weapon0: '主武', weapon1: '副武', armor: '护甲', accessory0: '饰品1', accessory1: '饰品2' };
     const header = old ? `对比${slotName[target]}：${old.name}` : `将装备到空槽位（${slotName[target]}）`;
-    text(ctx, wrapText(header, dw - 16)[0] ?? header, dx + 8, cy, { color: UI_COLORS.textDim });
+    PixelRenderer.fillRect(ctx, dx + 6, cy - 3, dw - 12, 1, '#2a2436');
+    text(ctx, wrapText(header, dw - 16)[0] ?? header, dx + 8, cy + 1, { color: THEME.textDim });
 
     const deltas: { textStr: string; diff: number }[] = [];
     if (inst.slot === 'weapon' && inst.kind) {
@@ -345,14 +427,14 @@ export class InventoryUI implements IScreen {
       deltas.push({ textStr: `${m.label} ${sign}${fmt(d)}${m.pct ? '%' : ''}`, diff: d });
     }
     if (deltas.length === 0) {
-      text(ctx, '属性与当前相同', dx + 8, cy + 14, { color: Palette.gray2 });
+      text(ctx, '属性与当前相同', dx + 8, cy + 15, { color: THEME.textMuted });
       return;
     }
     const shown = Math.min(3, deltas.length);
     for (let i = 0; i < shown; i++) {
       let line = deltas[i].textStr;
       if (i === shown - 1 && deltas.length > shown) line += ` 等${deltas.length}项`;
-      text(ctx, wrapText(line, dw - 16)[0] ?? line, dx + 8, cy + 14 + i * 13, { color: deltas[i].diff > 0 ? GREEN : deltas[i].diff < 0 ? RED : UI_COLORS.text });
+      text(ctx, wrapText(line, dw - 16)[0] ?? line, dx + 8, cy + 15 + i * 13, { color: deltas[i].diff > 0 ? THEME.good : deltas[i].diff < 0 ? THEME.danger : THEME.text });
     }
   }
 

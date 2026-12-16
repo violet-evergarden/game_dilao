@@ -162,24 +162,29 @@ export const CHAR_COLORS: Record<string, string> = {
   N: Palette.pureBlack,
 };
 
-/** UI 与文字使用的语义颜色 */
+/** UI 与文字使用的语义颜色（统一设计规范：深石面板 + 暗金边框 + 米白 / 灰褐文字） */
 export const UI_COLORS = {
   bg: Palette.black,
-  panel: Palette.ink,
+  panel: '#1c1724',
   panelLight: Palette.dark,
-  border: Palette.gray2,
-  borderLight: Palette.gray4,
+  panelDeep: '#120f1a',
+  panelRaised: '#2a2436',
+  border: Palette.gold1,
+  borderLight: Palette.gold2,
+  borderFocus: Palette.gold3,
   text: Palette.white,
-  textDim: Palette.gray3,
+  textDim: '#b3a58f',
+  textMuted: Palette.gray2,
   accent: Palette.gold3,
   danger: Palette.red3,
   good: Palette.green4,
   hp: Palette.red3,
   hpBack: Palette.red1,
-  xp: Palette.blue4,
-  xpBack: Palette.blue1,
+  xp: Palette.teal3,
+  xpBack: Palette.teal1,
   gold: Palette.gold3,
   shield: Palette.blue4,
   warn: Palette.red3,
   magic: Palette.purple4,
+  soul: Palette.purple5,
 } as const;

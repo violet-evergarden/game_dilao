@@ -50,7 +50,7 @@ const REQUIRED: Record<string, string[]> = {
     ...range(0, 4).flatMap((r) => [`chest_${r}_closed`, `chest_${r}_open`]),
   ],
   uiSprites: UI_KEYS,
-  playerSprites: ['player'],
+  playerSprites: ['player', 'player_front', 'player_back'],
   enemySprites: ['slime', 'skeleton', 'archer', 'ghost', 'guard', 'ally_wisp', 'ally_skeleton'],
   bossSprites: ['boss_slime', 'boss_bone', 'boss_abyss'],
   weaponSprites: [
@@ -59,7 +59,7 @@ const REQUIRED: Record<string, string[]> = {
   ],
   itemSprites: ITEM_IDS.map((id) => `item_${id}`),
   equipmentSprites: EQUIP_IDS.map((id) => `eq_${id}`),
-  skillSprites: ['skill_attack', 'skill_dodge', 'skill_swap', 'skill_interact', 'skill_wave'],
+  skillSprites: ['skill_attack', 'skill_dodge', 'skill_swap', 'skill_interact', 'skill_wave', 'skill_whirl', 'skill_volley', 'skill_bolt', 'skill_nova'],
   eventSprites: ['event_spring', 'event_altar', 'event_cup', 'event_forge'],
 };
 
@@ -68,7 +68,7 @@ const PREFIX: Record<string, RegExp> = {
   tileSprites: /^(floor|wall|pillar|pit|door)_/,
   decorSprites: /^(decor_|torch$|chest_|shop_stand$|shopkeeper$|portal$|pickup_)/,
   uiSprites: /^ui_/,
-  playerSprites: /^player$/,
+  playerSprites: /^player(_front|_back)?$/,
   enemySprites: /^(slime|skeleton|archer|ghost|guard)$|^ally_/,
   bossSprites: /^boss_/,
   weaponSprites: /^(wpn|proj)_/,
@@ -79,10 +79,12 @@ const PREFIX: Record<string, RegExp> = {
 };
 
 const CHARACTERS = /^(player|slime|skeleton|archer|ghost|guard|ally_skeleton|boss_)/;
+const IS_PLAYER = /^player(_front|_back)?$/;
 
 /** 固定尺寸的精灵；返回 null 表示只限制范围 */
 function expectedSize(key: string): [number, number] | null {
-  if (/^(player|slime|skeleton|archer|ghost|guard|ally_skeleton)$/.test(key)) return [16, 16];
+  if (IS_PLAYER.test(key)) return [24, 24];
+  if (/^(slime|skeleton|archer|ghost|guard|ally_skeleton)$/.test(key)) return [16, 16];
   if (key === 'ally_wisp') return [8, 8];
   if (key === 'boss_slime' || key === 'boss_bone') return [32, 32];
   if (key === 'boss_abyss') return [48, 48];
@@ -96,7 +98,7 @@ function expectedSize(key: string): [number, number] | null {
 }
 
 function expectedFrames(key: string): number {
-  if (key === 'player') return 14;
+  if (IS_PLAYER.test(key)) return 17;
   if (CHARACTERS.test(key)) return 13;
   if (key === 'ally_wisp' || key === 'portal' || key === 'pickup_coin') return 4;
   if (key === 'torch') return 3;
@@ -105,7 +107,8 @@ function expectedFrames(key: string): number {
 
 function requiredAnims(key: string): string[] {
   if (key === 'ally_wisp') return ['idle', 'walk'];
-  if (CHARACTERS.test(key)) return key === 'player' ? ['idle', 'walk', 'attack', 'hurt', 'death', 'dodge'] : ['idle', 'walk', 'attack', 'hurt', 'death'];
+  if (IS_PLAYER.test(key)) return ['idle', 'walk', 'attack', 'hurt', 'death', 'dodge'];
+  if (CHARACTERS.test(key)) return ['idle', 'walk', 'attack', 'hurt', 'death'];
   return [];
 }
 
@@ -197,7 +200,7 @@ for (const [path, mod] of Object.entries(modules)) {
 
         if (CHARACTERS.test(d.key)) {
           it('非死亡帧有深色描边和至少 3 种颜色', () => {
-            const limit = d.key === 'player' ? 9 : 9;
+            const limit = 9;
             for (let i = 0; i < limit && i < frames.length; i++) {
               const colors = new Set<string>();
               let outline = 0;

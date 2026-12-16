@@ -1,10 +1,11 @@
 /**
  * 死亡重开、开宝箱、商店购买。
  */
-import { assert, enterRoom, info, stopBot } from './helpers.mjs';
+import { assert, enterRoom, info, stopBot, waitReady } from './helpers.mjs';
 
 export default async (page) => {
   await page.wait(600);
+  await waitReady(page);
 
   // 死亡 → 结算 → 再来一局
   await enterRoom(page, 1);
@@ -70,6 +71,18 @@ export default async (page) => {
   await page.wait(400);
   s = await info(page);
   assert(s.gold < b2.gold && s.items !== b2.items, '购买道具应扣金币并获得道具');
+
+  // 出售：切到「出售」标签（逻辑 250,50 → 屏幕 500,100），把刚买的道具卖回商店
+  await page.click(500, 100);
+  await page.wait(350);
+  await page.screenshot('/tmp/e2e-shop-sell.png');
+  const beforeSell = await info(page);
+  await page.click(...buyBtn(0)); // 出售列表第一行（刚买的道具）
+  await page.wait(400);
+  s = await info(page);
+  assert(s.gold > beforeSell.gold, '出售道具应获得金币');
+  assert(s.items !== beforeSell.items, '出售道具应减少持有层数');
+  assert(s.state === 'shop', '出售后应仍停留在商店界面');
   await page.press('Escape');
   await page.wait(250);
   assert((await info(page)).state === 'playing', 'Esc 应关闭商店界面');

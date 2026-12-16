@@ -9,31 +9,43 @@ const paint = (rows: string[], map: CharMap): string[] =>
 
 const def = (key: string, rows: string[]): SpriteDef => ({ key, rows });
 
-/** 地板：比墙体更暗、对比更低，让角色从地面上跳出来 */
+/**
+ * 对比度设计：地板压暗、降低纹理对比，墙顶与墙面提亮，形成"暗地面 / 亮墙体"的强区分，
+ * 再配合 Renderer.buildChunk 的贴墙投影与墙沿高光，让障碍物一眼可辨。
+ */
+/** 地板：暗色石面，只有很淡的缝线与零星斑点 */
 const FLOOR: Record<Theme, CharMap> = {
-  1: { '0': '1', A: 'a', B: 'b', C: 'c', D: 'd', M: 'c', N: 'q' },
-  2: { '0': '1', A: 'a', B: 'b', C: 'c', D: 'd', M: 'q', N: 'O' },
-  3: { '0': '0', A: '1', B: 'y', C: 'Y', D: 'z', M: 'A', N: 'B' },
+  1: { '0': '1', A: 'b', B: 'a', C: 'c', D: 'b', M: 'c', N: 'c' },
+  2: { '0': '1', A: 'b', B: 'a', C: 'c', D: 'b', M: 'q', N: 'c' },
+  3: { '0': '0', A: '1', B: 'y', C: 'y', D: '1', M: 'Y', N: 'z' },
 };
 
-/** 墙体：边缘提亮，主体比地板更暗 */
+/** 墙顶：明亮的石块顶面（亮 / 中 / 暗三档 + 石缝） */
 const DARK: Record<Theme, CharMap> = {
-  1: { '0': '1', A: 'a', B: 'b', C: 'c', D: 'd', M: 'd', N: 'Q' },
-  2: { '0': '1', A: 'a', B: 'b', C: 'c', D: 'd', M: 'Q', N: 'O' },
-  3: { '0': '0', A: '1', B: 'y', C: 'Y', D: 'z', M: 'A', N: 'B' },
+  1: { '0': '1', A: 'd', B: 'c', C: 'e', D: 'b', M: 'e', N: 'b' },
+  2: { '0': '1', A: 'd', B: 'c', C: 'e', D: 'b', M: 'e', N: 'b' },
+  3: { '0': '0', A: 'Y', B: 'z', C: 'Z', D: '1', M: 'B', N: '1' },
 };
 
-/** 柱顶比地板亮两档，形成可站立物件的层次 */
+/** 墙面（正对镜头的一侧）：砖块高光 + 深色砖缝 */
+const WALL_FACE_MAP: Record<Theme, CharMap> = {
+  1: { '0': '1', A: 'b', B: 'c', C: 'd', D: 'd', M: 'e', N: 'b' },
+  2: { '0': '1', A: 'b', B: 'c', C: 'd', D: 'd', M: 'e', N: 'b' },
+  3: { '0': '0', A: 'y', B: 'Y', C: 'z', D: 'z', M: 'Z', N: 'y' },
+};
+
+/** 柱顶比地板亮三档，形成可站立物件的层次 */
 const PILLAR: Record<Theme, CharMap> = {
-  1: { A: 'b', B: 'c', C: 'd', D: 'e', M: 'f', N: 'Q' },
-  2: { A: 'b', B: 'c', C: 'd', D: 'e', M: 'f', N: 'Q' },
-  3: { A: 'Y', B: 'z', C: 'Z', D: 'C', M: 'B', N: 'B' },
+  1: { A: 'c', B: 'd', C: 'e', D: 'f', M: 'f', N: 'b' },
+  2: { A: 'c', B: 'd', C: 'e', D: 'f', M: 'f', N: 'b' },
+  3: { A: 'Y', B: 'z', C: 'Z', D: 'Z', M: 'Z', N: '1' },
 };
 
+/** 深坑：亮色坑沿 + 纯黑坑心（与地板形成强反差） */
 const PIT: Record<Theme, CharMap> = {
-  1: { A: 'a', B: 'b', C: 'c', D: 'd', H: 'N', K: '0', S: '1' },
-  2: { A: 'a', B: 'b', C: 'c', D: 'd', H: 'N', K: '0', S: '1' },
-  3: { A: 'y', B: 'Y', C: 'z', D: 'Z', H: 'N', K: '0', S: '1' },
+  1: { A: 'c', B: 'd', C: 'e', D: 'e', H: '0', K: '0', S: '1' },
+  2: { A: 'c', B: 'd', C: 'e', D: 'e', H: '0', K: '0', S: '1' },
+  3: { A: 'Y', B: 'z', C: 'Z', D: 'Z', H: '0', K: '0', S: '1' },
 };
 
 const DOOR: Record<Theme, CharMap> = {
@@ -307,7 +319,7 @@ const build = (): SpriteDef[] => {
       out.push(def(`floor_${t}_${v}`, paint(FLOORS[v], FLOOR[t])));
     }
     out.push(def(`wall_${t}_top`, paint(WALL_TOP, DARK[t])));
-    out.push(def(`wall_${t}_face`, paint(WALL_FACE, DARK[t])));
+    out.push(def(`wall_${t}_face`, paint(WALL_FACE, WALL_FACE_MAP[t])));
     out.push(def(`pillar_${t}`, makePillar(t)));
     out.push(def(`pit_${t}`, makePit(t)));
 

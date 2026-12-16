@@ -1,12 +1,16 @@
 /**
  * 升级三选一界面（逻辑画布 640×360）。
  * 两步确认，避免误触：先点击（或 ←→）选中一张强化卡，再点「确认选择」（或按回车）才会生效。
+ * 视觉：每张卡片用流派代表色区分（力量红橙 / 生命绿 / 疾风青绿 / 守护金 / 锐眼紫），
+ * 悬停高亮、选中金色描边 + 流光、顶部色带 + 圆形图标徽章。
  */
 import { LOGICAL_W } from '../core/contracts';
 import type { IInput, IScreen, IWorld, UpgradeDef } from '../core/contracts';
-import { Palette, UI_COLORS } from '../renderer/Palette';
+import { Palette } from '../renderer/Palette';
 import { PixelFont } from '../renderer/PixelFont';
-import { button, dim, hit, panel, pointer, text } from './UIKit';
+import { PixelRenderer } from '../renderer/PixelRenderer';
+import { THEME, upgradeColor } from './theme';
+import { button, dim, hit, panel, pointer, text, titleText } from './UIKit';
 
 const CARD_W = 120;
 const CARD_H = 150;
@@ -81,32 +85,69 @@ export class LevelUpUI implements IScreen {
 
   render(ctx: CanvasRenderingContext2D): void {
     const p = pointer(this.input);
-    dim(ctx, 0.6);
-    text(ctx, `升到 ${this.world.player.level} 级！选择一项强化`, LOGICAL_W / 2, 38, { align: 'center', color: UI_COLORS.accent, scale: 2 });
+    const t = this.world.time.elapsed;
+    dim(ctx, 0.68);
+    titleText(ctx, `升到 ${this.world.player.level} 级！选择一项强化`, LOGICAL_W / 2, 36, { align: 'center' });
+    text(ctx, '先点选卡片，再点「确认选择」（或按回车）', LOGICAL_W / 2, 68, { align: 'center', color: THEME.textDim });
 
     for (let i = 0; i < this.choices.length; i++) {
       const c = this.choices[i];
       const x = this.cardX(i);
       const selected = i === this.cursor;
-      const hovered = i === this.hover;
-      panel(ctx, x, CARD_Y, CARD_W, CARD_H, {
-        fill: selected ? Palette.gray1 : hovered ? Palette.dark : UI_COLORS.panel,
-        border: selected ? UI_COLORS.accent : hovered ? UI_COLORS.borderLight : UI_COLORS.border,
-      });
-      this.world.sprites.draw(ctx, c.icon, x + CARD_W / 2, CARD_Y + 28, { scale: 4 });
-      text(ctx, c.name, x + CARD_W / 2, CARD_Y + 56, { align: 'center', color: selected ? UI_COLORS.accent : UI_COLORS.text });
-      const lines = wrapText(c.desc, CARD_W - 16);
-      for (let j = 0; j < lines.length && j < 4; j++) {
-        text(ctx, lines[j], x + CARD_W / 2, CARD_Y + 78 + j * 14, { align: 'center', color: UI_COLORS.textDim });
+      const hovered = i === this.hover && !selected;
+      const col = upgradeColor(c.id);
+      const cur = this.world.player.upgrades[c.id] ?? 0;
+
+      // 选中流光：外圈脉冲金边
+      if (selected) {
+        const pulse = Math.floor(t * 6) % 2 === 0;
+        PixelRenderer.rect(ctx, x - 3, CARD_Y - 3, CARD_W + 6, CARD_H + 6, pulse ? THEME.borderFocus : THEME.borderBright);
+        // 顶部指示菱形
+        PixelRenderer.fillRect(ctx, x + CARD_W / 2 - 3, CARD_Y - 10, 6, 4, THEME.borderFocus);
+        PixelRenderer.fillRect(ctx, x + CARD_W / 2 - 1, CARD_Y - 12, 2, 2, THEME.accent);
       }
-      // 已选中的卡片底部显示一枚选中标记
-      if (selected) text(ctx, '已选中', x + CARD_W / 2, CARD_Y + CARD_H - 16, { align: 'center', color: UI_COLORS.accent });
+      panel(ctx, x, CARD_Y, CARD_W, CARD_H, {
+        fill: selected ? '#2b2438' : hovered ? '#262033' : '#191420',
+        border: selected ? THEME.borderFocus : hovered ? col : THEME.border,
+      });
+      // 顶部流派色带 + 下沿暗线
+      PixelRenderer.fillRect(ctx, x + 2, CARD_Y + 2, CARD_W - 4, 5, col);
+      PixelRenderer.fillRect(ctx, x + 2, CARD_Y + 7, CARD_W - 4, 1, '#0d0b14');
+
+      // 图标徽章：深色圆盘 + 流派色描边
+      const icx = x + CARD_W / 2;
+      const icy = CARD_Y + 34;
+      PixelRenderer.circle(ctx, icx, icy + 1, 20, THEME.shadow, true);
+      PixelRenderer.circle(ctx, icx, icy, 19, col, true);
+      PixelRenderer.circle(ctx, icx, icy, 17, THEME.panelDeep, true);
+      PixelRenderer.circle(ctx, icx, icy, 16, '#2a2238', false);
+      this.world.sprites.draw(ctx, c.icon, icx, icy, { scale: 4 });
+
+      // 名称
+      text(ctx, c.name, icx, CARD_Y + 60, { align: 'center', color: selected || hovered ? col : THEME.text });
+      PixelRenderer.fillRect(ctx, icx - 22, CARD_Y + 77, 44, 1, col);
+      PixelRenderer.fillRect(ctx, icx - 2, CARD_Y + 76, 5, 3, col);
+
+      // 描述
+      const lines = wrapText(c.desc, CARD_W - 18);
+      for (let j = 0; j < lines.length && j < 4; j++) {
+        text(ctx, lines[j], icx, CARD_Y + 84 + j * 14, { align: 'center', color: selected ? THEME.text : THEME.textDim });
+      }
+
+      // 底部状态：已选中 / 当前等级
+      const by = CARD_Y + CARD_H - 17;
+      if (selected) {
+        PixelRenderer.fillRect(ctx, icx - 26, by - 1, 52, 15, THEME.borderFocus);
+        text(ctx, '已选中', icx, by, { align: 'center', color: Palette.black, shadow: false });
+      } else if (c.maxLevel > 0) {
+        text(ctx, `Lv ${cur}/${c.maxLevel}`, icx, by, { align: 'center', color: THEME.textMuted });
+      }
     }
 
     // 确认按钮：没选卡片时置灰不可用
     const enabled = this.cursor >= 0;
-    button(ctx, p, CONFIRM_X, CONFIRM_Y, CONFIRM_W, CONFIRM_H, '确认选择', { disabled: !enabled, selected: enabled });
-    text(ctx, '点击卡片选中后，再点「确认选择」（或按回车）', LOGICAL_W / 2, 288, { align: 'center', color: Palette.gray3 });
+    button(ctx, p, CONFIRM_X, CONFIRM_Y, CONFIRM_W, CONFIRM_H, '确认选择', { disabled: !enabled, selected: enabled, primary: enabled });
+    text(ctx, '点击卡片选中后，再点「确认选择」（或按回车）', LOGICAL_W / 2, 288, { align: 'center', color: THEME.textMuted });
   }
 
   private moveCursor(d: number): void {

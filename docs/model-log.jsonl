@@ -30,3 +30,8 @@
 {"taskId":"FEAT-SWORD-WAVE","task":"Q 技能「剑气斩」：按住蓄力（最多 3 秒）松开沿攻击方向发出剑气，蓄力越久距离越远伤害越高；蓄力指示与 HUD 技能格；切换武器改键 R；触摸端新增月牙按钮","type":"standard","model":"DeepSeek-Flash","self":true,"status":"ok"}
 {"taskId":"FIX-BAG-RMB","task":"新增 HUD 可点击背包按钮（PC/触摸通用，触摸不触发摇杆）、剑气斩改为鼠标右键蓄力释放、补充蓄力中移动测试","type":"standard","model":"DeepSeek-Flash","self":true,"status":"ok"}
 {"taskId":"UPGRADE-BATCH","task":"全面优化批次：动态光照与漂浮尘埃、Boss 血条阶段刻度、wave 音效与环境音床、地刺陷阱、事件房神龛（泉水/祭坛/圣杯/锻造台）、永久成长（灵魂结晶+灵魂祭坛）、流派共鸣","type":"standard","model":"DeepSeek-Flash","self":true,"status":"ok"}
+{"taskId": "FEAT-WEAPON-SKILLS", "task": "每把武器独立蓄力技能（剑气斩/旋风斩/箭雨/追踪魔弹/烈焰新星）、技能图标、短剑/长剑攻击距离提升、远程弹道扫掠碰撞与追踪预判优化", "type": "standard", "model": "DeepSeek-Flash", "self": true, "status": "ok"}
+{"taskId": "FEAT-PLAYER-HD-TILES", "task": "主角升级为 24×24 三向 17 帧高清精灵（正/背/侧，6 帧步态），朝向跟随移动方向；地图瓦片对比度重做 + 贴墙投影/墙沿高光", "type": "standard", "model": "DeepSeek-Flash", "self": true, "status": "ok"}
+{"taskId": "FEAT-SHOP-SELL-HUD", "task": "商店出售功能（装备四成/道具三成半，双标签页 UI）、HUD 右侧人物属性面板、道具品质格与悬停提示、背包悬停预览/共鸣进度/重排；Boss 奖励安全落点修复", "type": "standard", "model": "DeepSeek-Flash", "self": true, "status": "ok"}
+{"taskId": "UI-UX-UPGRADE", "task": "UI/UX 视觉升级：统一设计规范 theme/UIKit（石质面板、暗金边框、金饰、按钮、品质格、提示框、进度条、按键帽），主菜单/HUD/背包/升级三选一/商店/地图/暂停/结算/设置/说明/祭坛全部界面重做；修复 PixelFont 缩放居中偏移", "type": "standard", "model": "DeepSeek-Flash", "self": true, "status": "ok"}
+{"taskId": "THREE-RENDERER", "task": "Three.js 世界渲染层：正交相机 2D 像素渲染（分块地形 CanvasTexture 网格、精灵池、像素点云粒子/刀光/闪电、飘字/圆环/预警精灵、动态光照与迷雾覆盖层），WebGL 失败自动回退 Canvas2D；逻辑分辨率渲染 + CSS pixelated 放大", "type": "architecture", "model": "DeepSeek-Flash", "self": true, "status": "ok"}

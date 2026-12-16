@@ -580,3 +580,37 @@ menu ──新游戏/继续──▶ playing ◀──▶ paused
 - **永久成长 `systems/MetaProgress.ts` + `ui/MetaUI.ts`**：每次冒险结算按 `max(1, 层数×2 + ⌊击杀/4⌋ + 通关?12:0)` 发放「灵魂结晶」；主菜单「灵魂祭坛」里用结晶购买跨局保留的永久强化（体魄 +2 生命 / 力量 +5% 攻击 / 财富 +15 初始金币 / 幸运 +1 / 再生 +0.15/秒，各有等级上限与递增价格）。数据存 `abyss-dungeon:meta`；新开一局时 `World.newGame` 调用 `meta.applyTo(this)` 后 `items.recompute()`。单局成长（等级/装备/道具/强化）仍每局重置。
 - **流派共鸣 `ItemSystem.RESONANCES`**：按道具标签累计层数（`tagCount`），达到门槛激活：烈焰（fire≥3，灼烧 +30%）、寒冰（frost≥2，减速 +15%）、疾风（haste≥2，攻速 +8%）、守护（guard≥2，防御 +2）、锐眼（crit≥3，暴击率 +5%）。属性类在 `recompute()` 里生效，异常状态类在 `dispatchAttack()` 末尾生效；背包属性面板会列出当前已激活的共鸣；新激活时弹出提示。
 - **新增精灵**：`eventSprites.ts`（`event_spring` / `event_altar` / `event_cup` / `event_forge`，16×16）。
+
+## 17. 渲染与体验升级（2026-12 第二批）
+
+### 17.1 Three.js 世界渲染层（`renderer/ThreeWorld.ts`）
+- **分层**：WebGL 画面（Three.js）与世界逻辑坐标一一对应（640×360 逻辑单位，正交相机 `OrthographicCamera`，场景 y 向上：`sceneY = 360 − logicalY`）；UI 仍在独立的 2D 逻辑画布上绘制，`Renderer.present()` 把 UI 画布按整数倍最近邻叠到最上层的显示画布上。`index.html` 的 `#game` 被包进 `.game-stage` 容器，WebGL 画布垫在下面。
+- **WebGL 渲染器**：`WebGLRenderer({ antialias: false, alpha: false })`，输出 sRGB；画布始终按逻辑分辨率（640×360）渲染，再由 CSS `image-rendering: pixelated` 整数倍放大，填充率为 1/scale²，移动端与软件渲染下也能稳定帧率。所有 `CanvasTexture` 使用 `NearestFilter`、关闭 mipmap。
+- **静态地形**：沿用 Renderer 的 8×8 瓦片分块构建器（`ensureChunk`），每块画进 128×128 离屏画布后包装成 `CanvasTexture` + 单个 `PlaneGeometry` 网格（z = −1000，1 次 draw call/块，LRU 淘汰时同步 `dropChunk` 释放纹理）。
+- **精灵池**：门、火把、交互物（宝箱 / 货架 / 店主 / 传送门 / 地面装备 / 事件神龛 / 地刺陷阱）、拾取物、角色、武器、投射物全部通过对象池化的 `THREE.Sprite` 绘制（每个精灵共享几何体、独立 SpriteMaterial；只有贴图变化时才 `needsUpdate`）。纹理缓存按 `key|flash|flip` 生成白色受击剪影 / 水平翻转版本。
+- **像素点云特效**：特效层由 `FxSystem.renderWith(sink)` 驱动（Canvas2D 版 `render()` 保留给回退路径），Three 端用 `THREE.Points`（1×1 与 2×2 两层，顶点色）绘制粒子、刀光弧线、连锁闪电、蓄力进度弧、弹道拖尾；飘字用 `PixelFont.getCanvas()` 的二值化位图作为 `CanvasTexture` 精灵（带黑色投影）；扩散圆环、技能预警填充用精灵面片绘制（`ringTex` / `discTex` / `whiteTex`）。粒子、刀光、闪电全部在 Three 中渲染，坐标换算在 `ThreeWorld` 内完成。
+- **动态光照与迷雾**：光照仍在 160×90 画布上计算（玩家 / 火把 / 传送门），作为挂在相机下的全屏 `CanvasTexture` 面片（z = 200）叠在世界上；迷雾状态按瓦片画进 160×90 画布（z = 150）由 Three 渲染；漂浮尘埃为 22 个 `THREE.Points` 顶点。
+- **回退**：`new ThreeWorld()` 失败（无 WebGL）时 `Renderer` 自动使用原 Canvas2D `renderWorld2D` 路径，逻辑与 UI 不受影响；`renderer.mode` 暴露 `'webgl' | 'canvas'`。
+- **对象池/分配**：`PointBatch` 使用定长 `Float32Array` 与 `DynamicDrawUsage`；`entityScratch` 复用排序数组；纹理缓存有上限（帧纹理 900 / 文字 420，超出整体释放）。
+
+### 17.2 UI 设计规范（`ui/theme.ts` + `ui/UIKit.ts`）
+- **色彩 token**：`THEME`（深石面板 `#1c1724`、内嵌底 `#120f1a`、暗金边框 `gold1`、高亮金 `gold2`、焦点金 `gold3`、米白正文、灰褐次级文字 `#b3a58f`、危险红、生命红、魔法蓝紫、经验青绿、流派色 `SCHOOL_COLORS`、稀有度色 `rarityColor`）。`Palette.UI_COLORS` 同步为同一套语义色。
+- **面板**：`PixelRenderer.panel` 改为统一石质面板——右下方 2px 投影 → 四角切 1px 的暗金边框 → 深石底色 → 内侧上/左高光与下/右阴影 → 四角金饰铆钉（小面板自动省略）。`UIKit.panelTitle` 提供标题栏（凸起底色 + 高光 + 暗金分隔线 + 左右装饰）；`divider` 为带中央菱形的分隔线；`titleText` 为双层投影的 2 倍大标题。
+- **按钮**：`UIKit.button` 统一为石质金边按钮（投影、四角金饰、悬停提亮 + 两侧金箭头、选中金色描边、按下下沉、`primary` 金色强调、`danger` 暗红、`disabled` 置灰）；`MenuList` 与所有界面共用。
+- **其它组件**：`slotFrame`（品质物品格：`ui_slot` + 稀有度内框 + 底部品质条 + 选中金色括角 + 悬停亮边）、`countBadge`（层数角标）、`tagChip`（流派标签 / 共鸣进度）、`tooltip`（悬停提示框）、`meter`（装饰进度条）、`slider` / `toggle`（金边滑块与开关）、`keyCap`（按键帽）、`drawToasts`（石质横幅提示）。
+- **字体层级**：标题 2 倍（`titleText`）/ 区块小标题（金色）/ 正文（米白）/ 次级（灰褐）/ 弱提示（灰紫）；修复了 `PixelFont.draw` 在 `scale > 1` 时居中 / 右对齐未乘缩放倍数的偏移问题。
+
+### 17.3 玩法与数值改动
+- **每把武器独立技能**（右键 / Q 按住蓄力，松开释放，冷却 1.0～1.3 秒由 `WeaponDef.skillCooldown` 决定）：短剑 剑气斩（`castSwordWave`）、长剑 旋风斩（360° 横扫 + 强击退，蓄满眩晕 0.6s）、弓箭 箭雨（3～7 支扇形穿透箭）、法杖 追踪魔弹（2～6 枚环形散开后追踪 + 预判）、火焰法术 烈焰新星（大火球，爆炸半径 24～44、灼烧 3～6/s）；空手回退为剑气斩。`IWeaponSystem.castWeaponSkill(chargeSec)` 按武器分派；`WeaponDef` 新增 `skillName / skillDesc / skillCooldown / skillIcon`；新增技能图标 `skill_whirl / skill_volley / skill_bolt / skill_nova`，HUD 技能格与触摸端月牙按钮图标随之切换。
+- **近战距离**：短剑 24 → 32，长剑 36 → 46。
+- **远程弹道**：`CombatSystem` 用线段—圆扫掠判定（`segDistSq`）避免高速子弹穿过敌人 / 玩家；撞墙额外检查线段中点；追踪弹搜索半径 90 → 150 并带 0.12s 预判提前量；箭矢每帧拖尾，大号弹体（火球 / 剑气）拉长并带侧向火星；`Renderer/ThreeWorld.drawProjectile` 绘制像素拖尾短线和放大火焰粒子。
+- **商店出售 `items/ShopTrade.ts`**：`sellPriceOfEquipment`（原价 40%）、`sellPriceOfItem`（原价 35%），均至少 1 金币；`sellEquipment` / `sellItem` 负责移出背包或扣 1 层、加金币、播放 `coin`、提示并发出 `equipment:changed`（触发存档）。`ShopUI` 增加「购买 / 出售」双标签页（购买页按钮几何保持不变）。
+- **人物高清化**：玩家精灵升级为 24×24、三张 17 帧精灵表（`player` 侧面、`player_front` 正面、`player_back` 背面），6 帧步态（触地 / 过渡 / 抬腿通过交替）+ 3 帧攻击 + 呼吸待机；`IPlayer.viewDir` 跟随移动方向，攻击时按瞄准方向选表（`renderer/playerView.ts`）；行走时脚下扬起细小尘土。`Renderer/ThreeWorld/InventoryUI/MainMenu` 统一按 `playerSheet()` 选表。
+- **地图可读性**：`tileSprites.ts` 重做对比度（地面压暗低对比、墙顶 / 墙面提亮为亮石砖、柱顶更亮、深坑纯黑坑心 + 亮坑沿）；`Renderer.buildChunk` 生成相邻关系明暗——地面贴障碍物处 1～3px 接触阴影，墙体临空地一侧 1px 高光 + 暗描边，柱 / 坑补暗描边。
+- **HUD 信息**：右侧新增人物属性速览面板（攻击 / 防御 / 攻速 / 移速 / 暴击 / 暴伤 / 吸血 / 幸运，PC 与触摸端共用）；电脑模式道具格改为 4 列品质格（层数角标、悬停提示名称 / 稀有度 / 流派 / 说明 / 加成），装备格悬停显示词条与武器技能；技能格图标随武器切换。
+- **Boss 奖励防卡死**：`World.spawnBossRewards` 通过 `safeRewardSpot` 把宝箱与传送门放到周围 3×3 瓦片均可通行的位置（Boss 死在墙边也不会生成在障碍里）；`Portal.radius` 14 → 18。
+
+### 17.4 测试
+- 新增 `tests/shop.test.ts`（出售定价与出售逻辑）、`tests/combat.test.ts` 增加近战射程 / 五把武器技能 / 扫掠碰撞 / 追踪弹测试；`tests/sprites.test.ts` 更新为 24×24×17 帧×3 张玩家表与新技能图标；`tests/player.test.ts` 替身补 `castWeaponSkill`。
+- `tools/shot.mjs` 的无头 Chrome 改用 ANGLE + SwiftShader 以启用 WebGL（真实浏览器不受影响），并加固临时目录清理；`tools/e2e/boss.mjs` 击败 Boss 后卸下测试机器人、换层等待放宽以适配无头软件渲染首帧；`tools/e2e/misc.mjs` 增加商店出售步骤。
+- `tools/e2e/helpers.mjs` 新增 `waitReady`（轮询等待 `window.__abyss` 就绪），所有用例在无头软件渲染下不再依赖固定等待时间。

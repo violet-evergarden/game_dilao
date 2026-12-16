@@ -1,10 +1,14 @@
 /**
- * 游戏设置：音量滑块、屏幕震动、伤害数字、全屏。修改立即生效并写入存档。
+ * 游戏设置：音量滑块（主音量 / 音效 / 音乐）、屏幕震动、伤害数字、全屏。修改立即生效并写入存档。
+ * 布局几何与既有版本保持一致（三行滑块 + 两组开关 + 底部「返回」按钮）。
  */
 import { LOGICAL_H, LOGICAL_W } from '../core/contracts';
 import type { IInput, IScreen, IWorld } from '../core/contracts';
-import { UI_COLORS } from '../renderer/Palette';
-import { button, dim, panel, pointer, slider, text, toggle } from './UIKit';
+import { Palette } from '../renderer/Palette';
+import { PixelFont } from '../renderer/PixelFont';
+import { PixelRenderer } from '../renderer/PixelRenderer';
+import { THEME } from './theme';
+import { button, dim, divider, panel, pointer, slider, text, toggle } from './UIKit';
 
 const PANEL_W = 360;
 const PANEL_H = 252;
@@ -19,23 +23,32 @@ export class SettingsUI implements IScreen {
   render(ctx: CanvasRenderingContext2D): void {
     const s = this.world.settings;
     const p = pointer(this.input);
-    const px = this.panelX();
-    const py = this.panelY();
+    const px = Math.floor((LOGICAL_W - PANEL_W) / 2);
+    const py = Math.floor((LOGICAL_H - PANEL_H) / 2);
     const x = px + 24;
     let y = py + 48;
     let changed = false;
 
-    dim(ctx, 0.6);
+    dim(ctx, 0.64);
     panel(ctx, px, py, PANEL_W, PANEL_H);
-    text(ctx, '游戏设置', LOGICAL_W / 2, py + 12, { align: 'center', color: UI_COLORS.accent, scale: 2 });
+    // 标题栏
+    PixelRenderer.fillRect(ctx, px + 1, py + 1, PANEL_W - 2, 34, THEME.panelRaised);
+    PixelRenderer.fillRect(ctx, px + 2, py + 2, PANEL_W - 4, 1, '#463c5c');
+    PixelRenderer.fillRect(ctx, px + 2, py + 35, PANEL_W - 4, 1, THEME.border);
+    PixelRenderer.fillRect(ctx, px + 2, py + 36, PANEL_W - 4, 1, '#0d0b14');
+    PixelFont.draw(ctx, '游戏设置', LOGICAL_W / 2 + 2, py + 8, { color: Palette.brown1, align: 'center', scale: 2 });
+    PixelFont.draw(ctx, '游戏设置', LOGICAL_W / 2, py + 6, { color: THEME.accent, align: 'center', scale: 2 });
+    this.world.sprites.draw(ctx, 'ui_sound', px + 30, py + 17);
+    this.world.sprites.draw(ctx, 'ui_gear', px + PANEL_W - 30, py + 17);
 
+    // 音频三行滑块
     const rows: [string, number][] = [
       ['主音量', s.master],
       ['音效', s.sfx],
       ['音乐', s.music],
     ];
     for (let i = 0; i < rows.length; i++) {
-      text(ctx, rows[i][0], x, y, { color: UI_COLORS.text });
+      text(ctx, rows[i][0], x, y, { color: THEME.text });
       const v = slider(ctx, p, x + 84, y, 140, rows[i][1]);
       if (v !== null) {
         if (i === 0) s.master = v;
@@ -43,9 +56,10 @@ export class SettingsUI implements IScreen {
         else s.music = v;
         changed = true;
       }
-      text(ctx, `${Math.round(rows[i][1] * 100)}`, x + 300, y, { align: 'right', color: UI_COLORS.textDim });
+      text(ctx, `${Math.round(rows[i][1] * 100)}`, x + 300, y, { align: 'right', color: THEME.accent });
       y += ROW_H;
     }
+    divider(ctx, x, y - 1, 312, '#3a3348');
     y += 6;
 
     const shake = toggle(ctx, p, x, y, 140, 22, '屏幕震动', s.shake);
@@ -66,9 +80,10 @@ export class SettingsUI implements IScreen {
       this.setFullscreen(full);
       changed = true;
     }
+    text(ctx, '修改后立即生效并自动保存', x + 160, y + 5, { color: THEME.textMuted });
     y += ROW_H + 10;
 
-    if (button(ctx, p, x + 110, y, 104, 24, '返回') || this.input.state.cancel) this.world.events.emit('cmd:back');
+    if (button(ctx, p, x + 110, y, 104, 24, '返回', { primary: true }) || this.input.state.cancel) this.world.events.emit('cmd:back');
     if (changed) this.apply();
   }
 
@@ -78,14 +93,6 @@ export class SettingsUI implements IScreen {
     this.world.audio.setVolumes(s.master, s.sfx, s.music);
     this.world.camera.shakeEnabled = s.shake;
     this.world.save.writeSettings(s);
-  }
-
-  private panelX(): number {
-    return Math.floor((LOGICAL_W - PANEL_W) / 2);
-  }
-
-  private panelY(): number {
-    return Math.floor((LOGICAL_H - PANEL_H) / 2);
   }
 
   private setFullscreen(on: boolean): void {

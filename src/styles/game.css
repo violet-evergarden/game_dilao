@@ -26,3 +26,16 @@ canvas {
   image-rendering: crisp-edges;
   image-rendering: pixelated;
 }
+
+/* 舞台容器：底层 WebGL 画布（Three.js 世界）+ 上层 Canvas2D UI 画布重叠居中 */
+.game-stage {
+  position: relative;
+  line-height: 0;
+}
+.game-stage > canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}

@@ -402,3 +402,106 @@ describe('CombatSystem', () => {
     expect(p.alive).toBe(false);
   });
 });
+
+describe('WeaponSystem 近战射程与武器技能', () => {
+  it('短剑与长剑的攻击距离提升（短剑 32、长剑 46），更远的敌人打不到', () => {
+    const short = makePlayer({ weapons: [weapon('shortsword'), null], aimAngle: 0 });
+    const s1 = setup({ player: short });
+    const near = makeEnemy(1, 28, 0);
+    const far = makeEnemy(2, 44, 0);
+    s1.world.enemies.push(near, far);
+    s1.weapons.tryAttack();
+    expect(near.hp).toBeLessThan(100);
+    expect(far.hp).toBe(100);
+
+    const long = makePlayer({ weapons: [weapon('longsword'), null], aimAngle: 0 });
+    const s2 = setup({ player: long });
+    const target = makeEnemy(1, 42, 0);
+    s2.world.enemies.push(target);
+    s2.weapons.tryAttack();
+    expect(target.hp).toBeLessThan(100);
+  });
+
+  it('每把武器有独立技能：castWeaponSkill 按当前武器分派', () => {
+    // 长剑：旋风斩命中四周所有敌人，蓄满附带眩晕
+    const long = makePlayer({ weapons: [weapon('longsword'), null], aimAngle: 0 });
+    const s1 = setup({ player: long });
+    const front = makeEnemy(1, 30, 0);
+    const back = makeEnemy(2, -30, 0);
+    const side = makeEnemy(3, 0, 38);
+    const away = makeEnemy(4, 90, 0);
+    s1.world.enemies.push(front, back, side, away);
+    s1.weapons.castWeaponSkill(3);
+    expect(front.hp).toBeLessThan(100);
+    expect(back.hp).toBeLessThan(100);
+    expect(side.hp).toBeLessThan(100);
+    expect(away.hp).toBe(100);
+    expect(s1.world.combat.hasStatus(front, 'stun')).toBe(true);
+
+    // 弓箭：箭雨一次射出多支带穿透的箭，蓄满数量更多
+    const bow = makePlayer({ weapons: [weapon('bow'), null], aimAngle: 0 });
+    const s2 = setup({ player: bow });
+    s2.weapons.castWeaponSkill(0);
+    s2.weapons.castWeaponSkill(3);
+    const arrows = s2.world.projectiles.filter((p) => p.sprite === 'proj_arrow');
+    expect(arrows.length).toBe(3 + 7);
+    expect(arrows[0].pierce).toBe(1);
+    expect(Math.hypot(arrows[0].vx, arrows[0].vy)).toBeGreaterThan(250);
+    const lastTwo = arrows.slice(-2);
+    expect(lastTwo[0].facing).toBeLessThan(lastTwo[1].facing); // 扇形展开
+
+    // 法杖：追踪魔弹呈环形散开并带追踪
+    const staff = makePlayer({ weapons: [weapon('staff'), null], aimAngle: 0 });
+    const s3 = setup({ player: staff });
+    s3.weapons.castWeaponSkill(3);
+    const bolts = s3.world.projectiles.filter((p) => p.sprite === 'proj_bolt');
+    expect(bolts.length).toBe(6);
+    expect(bolts.every((b) => b.homing > 0 && b.armorPen >= 0.5)).toBe(true);
+    const angles = bolts.map((b) => Math.atan2(b.vy, b.vx));
+    expect(new Set(angles.map((a) => a.toFixed(2))).size).toBe(6);
+
+    // 火焰法术：烈焰新星是一颗带爆炸半径与灼烧的大火球
+    const fire = makePlayer({ weapons: [weapon('fire'), null], aimAngle: 0 });
+    const s4 = setup({ player: fire });
+    s4.weapons.castWeaponSkill(3);
+    const ball = s4.world.projectiles[0];
+    expect(ball.sprite).toBe('proj_fire');
+    expect(ball.aoeRadius).toBeGreaterThanOrEqual(40);
+    expect(ball.burnDps).toBeGreaterThanOrEqual(5);
+    expect(ball.scale).toBeGreaterThan(1);
+    s4.weapons.castWeaponSkill(0);
+    const small = s4.world.projectiles[1];
+    expect(small.aoeRadius).toBeLessThan(ball.aoeRadius);
+
+    // 短剑 / 空手：剑气斩
+    const none = makePlayer({ weapons: [null, null], aimAngle: 0 });
+    const s5 = setup({ player: none });
+    s5.weapons.castWeaponSkill(1);
+    expect(s5.world.projectiles[0].sprite).toBe('proj_wave');
+  });
+});
+
+describe('远程弹道', () => {
+  it('高速子弹用扫掠判定，不会从敌人身上穿过', () => {
+    const { world, combat } = setup();
+    const e = makeEnemy(1, 40, 0);
+    world.enemies.push(e);
+    const p = shoot(world, { x: 0, y: 0, speed: 2400 }); // 一帧飞 40 像素
+    combat.update(1 / 60);
+    expect(e.hp).toBeLessThan(100);
+    expect(p.alive).toBe(false);
+  });
+
+  it('追踪子弹会朝附近敌人拐弯并命中', () => {
+    const { world, combat } = setup();
+    const e = makeEnemy(1, 60, 40);
+    world.enemies.push(e);
+    const p = shoot(world, { x: 0, y: 0, angle: 0, speed: 150, homing: 6, life: 3 });
+    const start = Math.atan2(p.vy, p.vx);
+    combat.update(1 / 60);
+    const turned = Math.atan2(p.vy, p.vx);
+    expect(turned).toBeGreaterThan(start); // 向下拐向敌人
+    for (let i = 0; i < 60 && p.alive; i++) combat.update(1 / 60);
+    expect(e.hp).toBeLessThan(100);
+  });
+});

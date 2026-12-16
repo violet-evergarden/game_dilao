@@ -9,8 +9,10 @@ import type {
   IPlayer,
   IWorld,
   PlayerStats,
+  ViewDir,
 } from '../core/contracts';
 import { SWORD_WAVE_COOLDOWN, SWORD_WAVE_MAX_CHARGE } from '../core/contracts';
+import { WEAPON_DEFS } from '../data/weapons';
 import { approach } from '../core/math';
 import { Entity } from './Entity';
 
@@ -82,8 +84,10 @@ export class Player extends Entity implements IPlayer {
   charging = false;
   /** 剑气斩：已蓄力时间（秒） */
   chargeTime = 0;
-  /** 剑气斩：剩余冷却（秒） */
+  /** 武器技能：剩余冷却（秒） */
   skillCooldown = 0;
+  /** 人物朝向（跟随移动方向；用于选择正面 / 背面 / 侧面精灵表） */
+  viewDir: ViewDir = 'down';
   dead = false;
 
   private readonly world: IWorld;
@@ -115,7 +119,8 @@ export class Player extends Entity implements IPlayer {
   }
 
   get skillCooldownMax(): number {
-    return SKILL_COOLDOWN;
+    const k = this.weapon?.kind;
+    return k ? (WEAPON_DEFS[k]?.skillCooldown ?? SKILL_COOLDOWN) : SKILL_COOLDOWN;
   }
 
   /** 新开一局：属性、等级、金币、装备全部回到初始状态 */
@@ -135,6 +140,7 @@ export class Player extends Entity implements IPlayer {
     this.charging = false;
     this.chargeTime = 0;
     this.skillCooldown = 0;
+    this.viewDir = 'down';
     this.dead = false;
     this.alive = true;
     this.regenAcc = 0;
@@ -222,10 +228,16 @@ export class Player extends Entity implements IPlayer {
       this.vy = this.dodgeDirY * DODGE_SPEED * DODGE_END_FACTOR;
     }
 
-    // 5. 朝向：移动时人物转向跟随移动方向（左右翻转跟移动走）；站定时朝瞄准方向
+    // 5. 朝向：移动时人物转向跟随移动方向（正面 / 背面 / 侧面四向精灵）；站定时朝瞄准方向
     if (moveLen > 0.1) {
+      if (Math.abs(moveX) >= Math.abs(moveY)) this.viewDir = moveX >= 0 ? 'right' : 'left';
+      else this.viewDir = moveY >= 0 ? 'down' : 'up';
       if (moveX > 0.15) this.facing = 0;
       else if (moveX < -0.15) this.facing = Math.PI;
+      // 行走脚步扬起的细小尘土
+      if (!dodgingThisFrame && this.world.time.frame % 7 === 0) {
+        this.world.fx.trail(this.x - Math.cos(this.weaponAngle) * 4, this.y + this.hh, '#5a5870');
+      }
     } else {
       this.facing = this.aimAngle;
     }
@@ -258,8 +270,8 @@ export class Player extends Entity implements IPlayer {
         const charge = this.chargeTime;
         this.charging = false;
         this.chargeTime = 0;
-        this.skillCooldown = SKILL_COOLDOWN;
-        this.world.weapons.castSwordWave(charge);
+        this.skillCooldown = this.skillCooldownMax;
+        this.world.weapons.castWeaponSkill(charge);
       }
     }
 
@@ -370,6 +382,7 @@ export class Player extends Entity implements IPlayer {
     this.charging = false;
     this.chargeTime = 0;
     this.skillCooldown = 0;
+    this.viewDir = 'down';
   }
 
   /** 根据瞄准模式计算 aimAngle */

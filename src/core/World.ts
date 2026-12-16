@@ -528,8 +528,44 @@ export class World implements IWorld {
   /** Boss 击败后的奖励：金色宝箱 + 通往下一层的传送门 */
   private spawnBossRewards(x: number, y: number, roomId: number, openedChests?: Set<string>): void {
     const uid = `${this.floor}-${roomId}-boss`;
-    if (!openedChests?.has(uid)) this.addInteractable(new TreasureChest(this, uid, x - 20, y, Rarity.Legendary));
-    this.addInteractable(new Portal(this, x + 20, y, this.floor + 1));
+    // Boss 可能死在墙边 / 石柱旁：把宝箱与传送门挪到周围 3×3 瓦片都可通行的位置，避免生成在障碍里
+    const chestPos = this.safeRewardSpot(x - 20, y, roomId);
+    const portalPos = this.safeRewardSpot(x + 20, y, roomId);
+    if (!openedChests?.has(uid)) this.addInteractable(new TreasureChest(this, uid, chestPos.x, chestPos.y, Rarity.Legendary));
+    this.addInteractable(new Portal(this, portalPos.x, portalPos.y, this.floor + 1));
+  }
+
+  /** 找一个 3×3 瓦片都不可阻挡的位置（优先给定点，其次房间中心附近，最后退回房间中心） */
+  private safeRewardSpot(x: number, y: number, roomId: number): { x: number; y: number } {
+    const map = this.dungeon.tileMap;
+    const free = (px: number, py: number): boolean => {
+      const tx = Math.floor(px / TILE);
+      const ty = Math.floor(py / TILE);
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (map.isSolid(tx + dx, ty + dy)) return false;
+        }
+      }
+      return true;
+    };
+    if (free(x, y)) return { x, y };
+    const room = this.dungeon.rooms.find((r) => r.id === roomId);
+    if (!room) return { x, y };
+    // 从房间中心向外按圈寻找空地（不超出房间内部）
+    const minX = room.x * TILE + TILE * 1.5;
+    const maxX = (room.x + room.w) * TILE - TILE * 1.5;
+    const minY = room.y * TILE + TILE * 1.5;
+    const maxY = (room.y + room.h) * TILE - TILE * 1.5;
+    for (let rad = 0; rad <= 56; rad += 8) {
+      for (let a = 0; a < 12; a++) {
+        const ang = (a / 12) * Math.PI * 2;
+        const px = room.centerX + Math.cos(ang) * rad;
+        const py = room.centerY + Math.sin(ang) * rad;
+        if (px < minX || px > maxX || py < minY || py > maxY) continue;
+        if (free(px, py)) return { x: px, y: py };
+      }
+    }
+    return { x: room.centerX, y: room.centerY };
   }
 
   /** 玩家进出房间时维护 currentRoom / active / visited；进入未清理的战斗房间时上锁，清场后解锁 */

@@ -479,7 +479,7 @@ describe('Portal 传送门', () => {
   it('提示文字按目标层区分，交互发出 cmd:portal 事件', () => {
     const { world, portalEvents } = setup();
     const next = new Portal(world, 100, 100, 2);
-    expect(next.radius).toBe(14);
+    expect(next.radius).toBe(18);
     expect(next.prompt).toBe('前往第 2 层');
     expect(next.canInteract(world)).toBe(true);
     next.interact(world);

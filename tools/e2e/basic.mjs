@@ -1,10 +1,11 @@
 /**
  * 基本流程：主菜单 → 新游戏 → 战斗与升级 → 暂停 / 设置 / 背包 → 刷新 → 继续冒险。
  */
-import { assert, enterRoom, info, pickUpgrade } from './helpers.mjs';
+import { assert, enterRoom, info, pickUpgrade, waitReady } from './helpers.mjs';
 
 export default async (page) => {
   await page.wait(800);
+  await waitReady(page);
   let s = await info(page);
   assert(s.state === 'menu', '启动后应停在主菜单');
 
@@ -63,14 +64,28 @@ export default async (page) => {
   await page.wait(250);
 
   await page.eval('location.reload()');
-  await page.wait(1500);
-  s = await info(page);
+  // 等待页面重新加载完并回到主菜单（WebGL 初始化在无头软件渲染下可能稍慢）
+  for (let i = 0; i < 40; i++) {
+    await page.wait(150);
+    try {
+      s = await info(page);
+      if (s.state === 'menu') break;
+    } catch {
+      // 页面仍在加载中
+    }
+  }
   assert(s.state === 'menu' && s.saved, '刷新后应回到主菜单且仍有存档');
 
   await page.click(640, 300); // 继续冒险（逻辑 320,150）
-  await page.wait(600);
-  s = await info(page);
-  assert(s.state === 'playing', '继续冒险应进入游玩状态');
-  assert(s.seed === before.seed && s.floor === before.floor && s.lv === before.lv && s.gold === before.gold && s.kills === before.kills, '读档应恢复种子、楼层、等级、金币与击杀数');
+  for (let i = 0; i < 30; i++) {
+    await page.wait(150);
+    s = await info(page);
+    if (s.state === 'playing') break;
+  }
+  assert(s.state === 'playing', `继续冒险应进入游玩状态（实际 ${s.state} / 浮层 ${s.overlay}）`);
+  assert(
+    s.seed === before.seed && s.floor === before.floor && s.lv === before.lv && s.gold === before.gold && s.kills === before.kills,
+    `读档应恢复种子、楼层、等级、金币与击杀数（存档前 ${JSON.stringify({ seed: before.seed, floor: before.floor, lv: before.lv, gold: before.gold, kills: before.kills })}，读档后 ${JSON.stringify({ seed: s.seed, floor: s.floor, lv: s.lv, gold: s.gold, kills: s.kills })}）`
+  );
   console.log('basic ok：击杀', s.kills, '等级', s.lv, '金币', s.gold);
 };

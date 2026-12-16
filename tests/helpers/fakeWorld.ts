@@ -63,6 +63,13 @@ export function makePlayer(over: Partial<IPlayer> = {}): IPlayer {
     dodgeDirY: 0,
     shield: 0,
     aimAngle: 0,
+    weaponAngle: 0,
+    attackPose: 0,
+    charging: false,
+    chargeTime: 0,
+    skillCooldown: 0,
+    skillCooldownMax: 1,
+    viewDir: 'down',
     dead: false,
     dodgeCooldownMax: 0.8,
     get weapon(): EquipmentInstance | null {

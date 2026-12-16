@@ -136,6 +136,8 @@ export interface PixelFontApi {
   readonly height: number;
   draw(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, opts?: TextOpts): void;
   measure(text: string, scale?: number): number;
+  /** 取得（或缓存）二值化后的文字位图：左上角是 1px 内边距，尺寸 (文字宽 + 2) × 14。Three.js 文字精灵使用。 */
+  getCanvas(text: string, color?: string): HTMLCanvasElement;
 }
 
 export const PixelFont: PixelFontApi = {
@@ -147,7 +149,7 @@ export const PixelFont: PixelFontApi = {
     const color = opts?.color ?? '#f2f0e6';
     const scale = Math.max(1, Math.floor(opts?.scale ?? 1));
     const align = opts?.align ?? 'left';
-    const width = PixelFont.measure(text);
+    const width = PixelFont.measure(text, scale);
     let dx = Math.round(x) - 1;
     if (align === 'center') dx = Math.round(x - width / 2) - 1;
     else if (align === 'right') dx = Math.round(x - width) - 1;
@@ -167,5 +169,9 @@ export const PixelFont: PixelFontApi = {
     if (!text) return 0;
     const ctx = ensureMeasure();
     return Math.ceil(ctx.measureText(text).width) * Math.max(1, Math.floor(scale));
+  },
+
+  getCanvas(text: string, color = '#f2f0e6'): HTMLCanvasElement {
+    return renderBitmap(text, color);
   },
 };

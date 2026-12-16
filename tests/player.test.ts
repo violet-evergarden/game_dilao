@@ -111,6 +111,9 @@ function makeEnv(): TestEnv {
     cooldownRatio: () => 1,
     cooldownRemaining: () => 0,
     update() {},
+    castWeaponSkill(chargeSec: number): void {
+      weapons.waveCharges.push(chargeSec);
+    },
     castSwordWave(chargeSec: number): void {
       weapons.waveCharges.push(chargeSec);
     },
@@ -737,5 +740,47 @@ describe('Player', () => {
     expect(player.hp).toBe(7);
     expect(player.base.maxHp).toBe(12);
     void state;
+  });
+});
+
+describe('Player 朝向与视图表', () => {
+  it('移动方向驱动 viewDir（上 / 下 / 左 / 右），静止时保持最后的朝向', async () => {
+    const { player, state } = makeEnv();
+    player.reset(100, 100);
+    state.moveY = 1;
+    player.update(1 / 60);
+    expect(player.viewDir).toBe('down');
+    state.moveY = -1;
+    player.update(1 / 60);
+    expect(player.viewDir).toBe('up');
+    state.moveY = 0;
+    state.moveX = -1;
+    player.update(1 / 60);
+    expect(player.viewDir).toBe('left');
+    state.moveX = 1;
+    player.update(1 / 60);
+    expect(player.viewDir).toBe('right');
+    state.moveX = 0;
+    for (let i = 0; i < 10; i++) player.update(1 / 60);
+    expect(player.viewDir).toBe('right'); // 静止时保持
+  });
+
+  it('playerViewDir / playerSheet：攻击时按瞄准方向选表，其余按 viewDir；侧面表左右翻转', async () => {
+    const { playerViewDir, playerSheet } = await import('../src/renderer/playerView');
+    const p = { aimAngle: -Math.PI / 2, viewDir: 'left' as const } as unknown as import('../src/core/contracts').IPlayer;
+    // 朝上瞄准攻击 → 背面表
+    expect(playerViewDir(p, true)).toBe('up');
+    expect(playerSheet('up')).toEqual({ sheet: 'player_back', flipX: false });
+    // 不攻击时用移动朝向
+    expect(playerViewDir(p, false)).toBe('left');
+    expect(playerSheet('left')).toEqual({ sheet: 'player', flipX: true });
+    expect(playerSheet('right')).toEqual({ sheet: 'player', flipX: false });
+    expect(playerSheet('down')).toEqual({ sheet: 'player_front', flipX: false });
+    // 朝右瞄准攻击 → 侧面表不翻转
+    p.aimAngle = 0;
+    expect(playerViewDir(p, true)).toBe('right');
+    // 朝下瞄准攻击 → 正面表
+    p.aimAngle = Math.PI / 2;
+    expect(playerViewDir(p, true)).toBe('down');
   });
 });

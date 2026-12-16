@@ -73,7 +73,11 @@ const chrome = spawn(
   CHROME,
   [
     '--headless=new',
-    '--disable-gpu',
+    // 无头模式默认禁用 GPU：改用 ANGLE + SwiftShader 软件渲染，让 WebGL（Three.js 渲染层）也能在自动化测试里运行
+    '--use-gl=angle',
+    '--use-angle=swiftshader',
+    '--enable-unsafe-swiftshader',
+    '--ignore-gpu-blocklist',
     '--hide-scrollbars',
     '--no-first-run',
     '--no-default-browser-check',
@@ -226,7 +230,15 @@ try {
   exitCode = 1;
 } finally {
   chrome.kill();
-  await sleep(200);
-  fs.rmSync(profile, { recursive: true, force: true });
+  await sleep(250);
+  // Chrome（尤其软件 WebGL 渲染）退出后可能还会短暂写临时目录：重试清理，失败也不影响测试结果
+  for (let i = 0; i < 6; i++) {
+    try {
+      fs.rmSync(profile, { recursive: true, force: true, maxRetries: 2, retryDelay: 100 });
+      break;
+    } catch {
+      await sleep(200);
+    }
+  }
 }
 process.exit(exitCode);

@@ -5,7 +5,7 @@
  * 房间会在玩家中心进入房间内部时立刻上锁——玩家身体此时还压着门洞瓦片，
  * 必须被推入房间且之后能继续正常移动（以前会永久卡在门口，overlapWall = true，速度归零）。
  */
-import { assert } from './helpers.mjs';
+import { assert, waitReady } from './helpers.mjs';
 
 const probe = (page) =>
   page.eval(`(() => {
@@ -35,8 +35,9 @@ async function walkIntoRoom(page, seed, roomId) {
   let lockY = 0;
   let sawOverlap = false;
   let moved = 0;
-  for (let i = 0; i < 14; i++) {
-    await page.wait(100);
+  // 等待到上锁并能继续走出一段距离（无头软件渲染帧率偏低时按实际位移判断，而不是固定采样次数）
+  for (let i = 0; i < 40; i++) {
+    await page.wait(80);
     const s = await probe(page);
     if (s.overlap) sawOverlap = true;
     if (s.room && s.room.endsWith(':locked') && !locked) {
@@ -45,7 +46,8 @@ async function walkIntoRoom(page, seed, roomId) {
       lockY = s.y;
     }
     moved = Math.hypot(s.x - lockX, s.y - lockY);
-    if (locked && i >= 8) break;
+    if (!locked && i >= 25) break;
+    if (locked && moved > 26) break;
   }
   if (keyX) await page.keyUp(keyX);
   if (keyY) await page.keyUp(keyY);
@@ -57,6 +59,7 @@ async function walkIntoRoom(page, seed, roomId) {
 
 export default async (page) => {
   await page.wait(700);
+  await waitReady(page);
   let horizontal = 0;
   let vertical = 0;
 

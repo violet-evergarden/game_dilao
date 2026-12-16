@@ -64,6 +64,26 @@ const PRESETS: Record<FxKind, BurstPreset> = {
 
 type FireFn = (() => void) | null;
 
+/**
+ * 特效绘制接收端（屏幕逻辑坐标，已减去相机左上角）。
+ * Canvas2D 渲染直接用 FxSystem.render；Three.js 渲染层实现这个接口，
+ * 把同一批特效数据画成像素点云 / 精灵 / 发光面片，保证两套渲染的视觉一致。
+ */
+export interface FxSink {
+  /** 1 个逻辑像素（big = 2×2 像素）的实心方块 */
+  dot(x: number, y: number, color: string, big?: boolean): void;
+  /** 飘字（align = center，x 为文字中心，y 为顶边） */
+  text(x: number, y: number, text: string, color: string, big: boolean): void;
+  /** 1px 圆环轮廓（像素圆） */
+  ring(x: number, y: number, r: number, color: string): void;
+  /** 1px 折线（连锁闪电） */
+  line(x0: number, y0: number, x1: number, y1: number, color: string): void;
+  /** 半透明实心圆（技能预警填充） */
+  circleFill(x: number, y: number, r: number, color: string, alpha: number): void;
+  /** 技能预警直线：从 (x0,y0) 到 (x1,y1)、半宽 hw；fill 半透明底 + progress 进度边线 + edge 闪烁边线 */
+  telegraphLine(x0: number, y0: number, x1: number, y1: number, hw: number, fill: string, alpha: number, progress: number, edge: string): void;
+}
+
 export class FxSystem implements IFxSystem {
   // ---- 粒子 ----
   private pCount = 0;
@@ -481,6 +501,111 @@ export class FxSystem implements IFxSystem {
       PixelFont.draw(ctx, this.tText[i], x, y, { color: this.tColor[i], align: 'center', shadow: Palette.black });
       // 暴击：再叠一个字加粗
       if (this.tBig[i]) PixelFont.draw(ctx, this.tText[i], x + 1, y, { color: this.tColor[i], align: 'center' });
+    }
+  }
+
+  /** 把全部特效数据交给 Three.js 渲染层（与 render() 的绘制顺序 / 颜色一致） */
+  renderWith(sink: FxSink, camX: number, camY: number): void {
+    // 1. 技能预警
+    for (let i = 0; i < this.gCount; i++) {
+      const p = 1 - this.gLife[i] / this.gMax[i];
+      const blink = this.gLife[i] < this.gMax[i] * 0.3 && Math.floor(this.gLife[i] * 20) % 2 === 0;
+      const edge = blink ? Palette.white : Palette.red3;
+      if (this.gKind[i] === TELEGRAPH_FIRE) {
+        const cx = Math.round(this.gX0[i] - camX);
+        const cy = Math.round(this.gY0[i] - camY);
+        const r = Math.round(this.gSize[i]);
+        sink.circleFill(cx, cy, r, Palette.red3, 0.28);
+        sink.ring(cx, cy, Math.round(r * p), Palette.red4);
+        sink.ring(cx, cy, r, edge);
+      } else {
+        sink.telegraphLine(
+          this.gX0[i] - camX,
+          this.gY0[i] - camY,
+          this.gX1[i] - camX,
+          this.gY1[i] - camY,
+          this.gSize[i],
+          Palette.red3,
+          0.28,
+          p,
+          edge,
+        );
+      }
+    }
+    // 2. 扩散圆环
+    for (let i = 0; i < this.rCount; i++) {
+      const p = 1 - this.rLife[i] / this.rMax[i];
+      const r = Math.max(1, Math.round(this.rRadius[i] * (0.3 + 0.7 * p)));
+      sink.ring(this.rX[i] - camX, this.rY[i] - camY, r, this.rColor[i]);
+    }
+    // 3. 刀光（与 Canvas2D 版相同的扫动弧线，展开成 2×2 像素点）
+    for (let i = 0; i < this.sCount; i++) {
+      const p = 1 - this.sLife[i] / SLASH_LIFE;
+      const start = this.sAngle[i] - this.sArc[i] / 2;
+      const sweep = this.sArc[i] * Math.min(1, p * 1.6);
+      const end = start + sweep;
+      const x = this.sX[i] - camX;
+      const y = this.sY[i] - camY;
+      const r = this.sRange[i];
+      const col = this.sColor[i];
+      this.emitArc(sink, x, y, r, start, start + sweep, col, 2);
+      if (r > 6) {
+        this.emitArc(sink, x, y, r - 4, start + sweep * 0.25, end, col, 1);
+        this.emitArc(sink, x, y, r - 8, start + sweep * 0.55, end, col, 1);
+      }
+      const tx = Math.round(x + Math.cos(end) * r);
+      const ty = Math.round(y + Math.sin(end) * r);
+      sink.dot(tx, ty, Palette.white, true);
+      sink.dot(tx + 1, ty + 1, Palette.white, true);
+    }
+    // 4. 连锁闪电
+    for (let i = 0; i < this.bCount; i++) {
+      const x0 = this.bX0[i] - camX;
+      const y0 = this.bY0[i] - camY;
+      const x1 = this.bX1[i] - camX;
+      const y1 = this.bY1[i] - camY;
+      const dx = x1 - x0;
+      const dy = y1 - y0;
+      const len = Math.sqrt(dx * dx + dy * dy);
+      if (len < 1) continue;
+      const segs = Math.max(3, Math.min(14, Math.round(len / 9)));
+      const nx = -dy / len;
+      const ny = dx / len;
+      let px = x0;
+      let py = y0;
+      const seed = this.bSeed[i];
+      for (let k = 1; k <= segs; k++) {
+        const t = k / segs;
+        const jitter = k === segs ? 0 : Math.sin(seed + k * 12.9898) * 3.2;
+        const qx = x0 + dx * t + nx * jitter;
+        const qy = y0 + dy * t + ny * jitter;
+        sink.line(px, py, qx, qy, this.bColor[i]);
+        sink.line(px + 1, py, qx + 1, qy, Palette.white);
+        px = qx;
+        py = qy;
+      }
+    }
+    // 5. 粒子
+    for (let i = 0; i < this.pCount; i++) {
+      sink.dot(this.pX[i] - camX, this.pY[i] - camY, this.pColor[i], false);
+    }
+    // 6. 飘字
+    for (let i = 0; i < this.tCount; i++) {
+      const t = 1 - this.tLife[i] / TEXT_LIFE;
+      const x = Math.round(this.tX[i] - camX);
+      const y = Math.round(this.tY[i] - camY - t * TEXT_RISE);
+      sink.text(x, y, this.tText[i], this.tColor[i], this.tBig[i] === 1);
+    }
+  }
+
+  /** 沿圆弧撒 2×2（或 1×1）像素点：步长按半径取整，保证每条弧线连续 */
+  private emitArc(sink: FxSink, cx: number, cy: number, r: number, a0: number, a1: number, color: string, thickness: number): void {
+    if (r <= 0 || a1 <= a0) return;
+    const steps = Math.max(2, Math.ceil((a1 - a0) * Math.max(1, r)));
+    const big = thickness >= 2;
+    for (let s = 0; s <= steps; s++) {
+      const a = a0 + ((a1 - a0) * s) / steps;
+      sink.dot(cx + Math.cos(a) * r, cy + Math.sin(a) * r, color, big);
     }
   }
 

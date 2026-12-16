@@ -10,7 +10,9 @@ export default defineConfig({
     host: true
   },
   build: {
-    target: 'es2020'
+    target: 'es2020',
+    // Three.js 的 WebGLRenderer 约占 600 kB（gzip 后约 150 kB），单独提高告警阈值
+    chunkSizeWarningLimit: 1200
   },
   test: {
     // 纯逻辑测试运行在 Node 环境，不依赖浏览器

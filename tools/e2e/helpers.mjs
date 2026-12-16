@@ -5,6 +5,16 @@ export const assert = (cond, msg) => {
   if (!cond) throw new Error(`断言失败：${msg}`);
 };
 
+/** 等待页面加载完成（Game 已创建并挂到 window.__abyss）；无头软件渲染下首屏初始化可能较慢 */
+export const waitReady = async (page) => {
+  for (let i = 0; i < 80; i++) {
+    const ok = await page.eval(`(() => !!(window.__abyss && window.__abyss.world && window.__abyss.renderer))()`).catch(() => false);
+    if (ok) return;
+    await page.wait(150);
+  }
+  throw new Error('页面未就绪：window.__abyss 不存在');
+};
+
 export const info = (page) =>
   page.eval(`(() => { const g = window.__abyss, w = g.world, p = w.player, r = w.currentRoom; const b = w.enemies.find((e) => e.boss); return { state: w.state, overlay: g.overlay, seed: w.seed, floor: w.floor, room: r ? r.id + ':' + r.type + (r.cleared ? ':cleared' : ':locked') : null, hp: p.hp + '/' + p.stats.maxHp, lv: p.level, xp: p.xp + '/' + p.xpToNext, gold: p.gold, kills: w.stats.kills, weapons: p.weapons.map((x) => (x ? x.name : '-')).join('/'), items: w.items.items.map((i) => i.id + 'x' + i.count).join(','), bag: w.items.bag.length, interact: w.interactables.map((i) => i.prompt).join(' | '), saved: !!localStorage.getItem('abyss-dungeon:save'), boss: b ? { name: b.bossDef.name, hp: Math.round(b.hp) + '/' + b.maxHp, phase: b.phase } : null, defeated: w.bossDefeated, x: Math.round(p.x), y: Math.round(p.y) }; })()`);
 

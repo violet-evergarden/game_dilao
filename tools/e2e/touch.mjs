@@ -1,10 +1,11 @@
 /**
  * 触摸操作（844×390 视口）：虚拟摇杆移动、攻击按钮、暂停按钮。需要以 --mobile --size 844x390 运行。
  */
-import { assert, info } from './helpers.mjs';
+import { assert, info, waitReady } from './helpers.mjs';
 
 export default async (page) => {
   await page.wait(700);
+  await waitReady(page);
   const start = await info(page);
 
   // 按住攻击按钮

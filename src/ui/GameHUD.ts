@@ -1,38 +1,37 @@
 /**
- * 游戏内 HUD（逻辑画布 640×360）。
+ * 游戏内 HUD（逻辑画布 640×360；UI 统一设计规范见 theme.ts / UIKit.ts）。
  *
- * 电脑模式参考暗黑破坏神 2 的布局：
- *   - 左下角：生命宝珠（红色，按生命比例液面高度）
- *   - 右下角：经验宝珠（蓝色，按经验比例液面高度，显示等级）
- *   - 底部中央：技能控制台——「攻击」技能格（当前武器图标 + 冷却，左键）、「剑气斩」技能格
- *     （鼠标右键 / Q 按住蓄力、松开释放，格内显示蓄力进度与冷却）、切换武器格（副武器图标，R）、
- *     4 格道具腰带、右侧「闪避」技能格（空格）
- *   - 小地图右侧：可点击的「背包」按钮（PC 与触摸端通用，打开背包 / 人物属性面板）
- *   - 右上角：暗黑 2 式小纸娃娃装备栏——上排饰品 ×2，下排 武器 / 护甲 / 武器，下方为道具栏
- *   - 左上角：小地图 + 层数；顶部还有 Boss 血条与提示消息
+ * 电脑模式（暗黑破坏神 2 式布局）：
+ *   - 左下角：生命宝珠（红色液面）；右下角：经验宝珠（青绿液面，显示等级）
+ *   - 底部中央：技能控制台——普通攻击（当前武器图标 + 冷却）、武器技能（右键 / Q 按住蓄力，
+ *     图标随武器变化，格内显示蓄力进度与冷却）、切换武器（R）、4 格道具腰带、闪避（空格）
+ *   - 左上角：小地图 + 可点击的「背包」按钮；右上角：纸娃娃装备栏 + 道具格（4 列，悬停看说明）
+ *   - 右侧：人物属性速览面板（攻击 / 防御 / 攻速 / 移速 / 暴击 / 暴伤 / 吸血 / 幸运）
+ *   - 顶部：层数 / 金币；Boss 房显示 Boss 血条与阶段刻度
  *
- * 触摸模式：右半屏与左下角要留给虚拟摇杆和按钮，因此沿用紧凑布局
- * （顶部状态栏带心形生命与经验条，武器栏移到顶部居中，装备栏在右侧竖排）。
+ * 触摸模式：顶部状态栏（心形生命 + 经验条 + 金币）、顶部居中武器条、右侧竖排装备栏、
+ * 左下道具格；操作按钮位于右半屏（见 touchLayout.ts）。
  */
 import { LOGICAL_W, MAX_FLOORS, RARITY_COLORS, RoomType, SWORD_WAVE_MAX_CHARGE } from '../core/contracts';
 import type { EquipmentInstance, IEnemy, IInput, IScreen, IWorld } from '../core/contracts';
+import { ITEM_BY_ID } from '../data/items';
 import { WEAPON_DEFS } from '../data/weapons';
-import { Palette, UI_COLORS } from '../renderer/Palette';
+import { describeMods } from '../items/Equipment';
+import { Palette } from '../renderer/Palette';
 import { PixelFont } from '../renderer/PixelFont';
 import { PixelRenderer } from '../renderer/PixelRenderer';
 import { HUD_BAG_BUTTON } from '../core/touchLayout';
 import { Minimap } from './Minimap';
 import { drawTouchControls } from './TouchControls';
 import type { JoystickView } from './TouchControls';
-import { drawToasts, panel, text, toast, updateToasts } from './UIKit';
+import { THEME, TAG_NAMES, SCHOOL_COLORS, rarityColor } from './theme';
+import { countBadge, drawToasts, meter, panel, slotFrame, text, toast, tooltip, updateToasts, wrapPixels } from './UIKit';
 
 /** 顶部状态栏高度 */
 const TOP_H = 20;
 const HEART_STEP = 10;
 const SLOT = 16;
 const SLOT_STEP = 18;
-/** 道具栏最多显示的图标数 */
-const MAX_ITEM_ICONS = 14;
 
 // ---- 暗黑 2 式底部控制台（电脑模式） ----
 const CONSOLE_X = 212;
@@ -46,7 +45,6 @@ const SKILL_Q_X = 253;
 const SWAP_X = 283;
 const BELT_X = 315;
 const SKILL_R_X = 393;
-/** 技能格下方标签的 y */
 const SKILL_LABEL_Y = 338;
 const ORB_R = 22;
 const ORB_Y = 333;
@@ -55,12 +53,33 @@ const XP_ORB_X = 604;
 /** 小地图右侧的背包按钮（可点击，PC 与触摸端通用；PC 也可按 I / B） */
 const BAG_BTN = HUD_BAG_BUTTON;
 
+// ---- 电脑模式右侧信息区 ----
+/** 道具格：4 列 × 16px（最多 14 个），位于装备栏下方 */
+const ITEMS_X = LOGICAL_W - 4 * 17 - 2;
+const ITEMS_Y = 66;
+const ITEMS_COLS = 4;
+/** 人物属性速览面板 */
+const STATS_X = 566;
+const STATS_Y = 138;
+const STATS_W = 74;
+
 /** 武器精灵的锚点 x（握柄位置），用于把 16×16 武器图标在 24×24 技能格里居中 */
 const WEAPON_ANCHOR_X: Record<string, number> = { shortsword: 3, longsword: 2, bow: 8, staff: 2, fire: 2 };
+const RARITY_NAMES = ['普通', '优秀', '稀有', '史诗', '传说'];
+
+interface HudTip {
+  x: number;
+  y: number;
+  title: string;
+  titleColor: string;
+  lines: { text: string; color?: string }[];
+}
 
 export class GameHUD implements IScreen {
   private readonly minimap: Minimap;
   private fullMap = false;
+  /** 本帧悬停的道具格 / 装备格信息（用于提示框） */
+  private tip: HudTip | null = null;
 
   constructor(private readonly world: IWorld, private readonly input: IInput, private readonly joystick: JoystickView) {
     this.minimap = new Minimap(world);
@@ -88,46 +107,65 @@ export class GameHUD implements IScreen {
 
   render(ctx: CanvasRenderingContext2D): void {
     const touch = this.input.isTouch;
+    this.tip = null;
     if (touch) {
       this.drawTopBarTouch(ctx);
       this.minimap.render(ctx, 4, 24, 60, 48);
       this.drawItemsTouch(ctx);
       this.drawEquipmentTouch(ctx);
       this.drawWeaponBarTouch(ctx);
+      this.drawStatsPanel(ctx, STATS_X, 126, true);
     } else {
       this.drawTopBarPC(ctx);
       this.minimap.render(ctx, 4, 24, 60, 48);
       this.drawItemsPC(ctx);
       this.drawEquipmentPC(ctx);
+      this.drawStatsPanel(ctx, STATS_X, STATS_Y, false);
       this.drawConsole(ctx);
     }
     this.drawBagButton(ctx);
     this.drawPrompt(ctx, touch);
     this.drawBossBar(ctx, touch);
     drawToasts(ctx);
-    if (touch) drawTouchControls(ctx, this.world.sprites, this.joystick, this.input.state.attack, this.world.focus !== null);
+    if (touch) {
+      const wKind = this.world.player.weapon?.kind;
+      const skillIcon = (wKind && WEAPON_DEFS[wKind]?.skillIcon) || 'skill_wave';
+      drawTouchControls(ctx, this.world.sprites, this.joystick, this.input.state.attack, this.world.focus !== null, skillIcon);
+    }
     if (this.fullMap) this.minimap.renderFull(ctx);
+    // 悬停提示框画在最上层（通过方法读取，避免 TypeScript 对 this.tip 的收窄误判）
+    this.drawTip(ctx);
+  }
+
+  private drawTip(ctx: CanvasRenderingContext2D): void {
+    const tip = this.tip as HudTip | null;
+    if (tip) tooltip(ctx, tip.x, tip.y, tip.title, tip.titleColor, tip.lines, 178);
   }
 
   // ============================================================
-  // 电脑模式：顶部细栏（层数 + 金币；生命与经验在底部宝珠里）
+  // 电脑模式：顶部细栏（层数 + 金币）
   // ============================================================
 
   private drawTopBarPC(ctx: CanvasRenderingContext2D): void {
     const w = this.world;
     const p = w.player;
 
-    ctx.globalAlpha = 0.6;
-    ctx.fillStyle = Palette.black;
+    ctx.globalAlpha = 0.72;
+    ctx.fillStyle = THEME.bgDeep;
     ctx.fillRect(0, 0, LOGICAL_W, TOP_H);
     ctx.globalAlpha = 1;
-    PixelRenderer.fillRect(ctx, 0, TOP_H, LOGICAL_W, 1, Palette.ink);
+    PixelRenderer.fillRect(ctx, 0, TOP_H, LOGICAL_W, 1, THEME.border);
+    PixelRenderer.fillRect(ctx, 0, TOP_H + 1, LOGICAL_W, 1, '#06050a');
 
-    text(ctx, `层${w.floor}/${MAX_FLOORS}`, 6, 4, { color: UI_COLORS.accent });
+    // 层数：小旗标 + 文字
+    PixelRenderer.fillRect(ctx, 6, 5, 3, 10, THEME.borderBright);
+    PixelRenderer.fillRect(ctx, 7, 4, 3, 3, THEME.accent);
+    text(ctx, `层${w.floor}/${MAX_FLOORS}`, 14, 4, { color: THEME.accent });
 
+    // 金币
     const goldText = String(p.gold);
     const right = LOGICAL_W - 6;
-    text(ctx, goldText, right, 4, { align: 'right', color: UI_COLORS.gold });
+    text(ctx, goldText, right, 4, { align: 'right', color: THEME.gold });
     w.sprites.draw(ctx, 'ui_coin', right - PixelFont.measure(goldText) - 9, TOP_H / 2);
   }
 
@@ -141,24 +179,23 @@ export class GameHUD implements IScreen {
     const sp = w.sprites;
     const cx = LOGICAL_W / 2;
 
-    // 控制台上方的小字：当前武器与伤害
+    // 控制台上方的小字：当前武器、伤害与技能名
     const inst = p.weapon;
     const def = inst && inst.kind ? WEAPON_DEFS[inst.kind] : null;
     if (def) {
       const dmg = Math.max(1, Math.round(p.stats.attack * def.damage));
-      text(ctx, `${def.name} · 攻${dmg}`, cx, 290, { align: 'center', color: Palette.gray3 });
+      text(ctx, `${def.name} · 攻${dmg} · ${def.skillName}`, cx, 290, { align: 'center', color: THEME.textDim });
     } else {
-      text(ctx, '空手', cx, 290, { align: 'center', color: Palette.gray3 });
+      text(ctx, '空手', cx, 290, { align: 'center', color: THEME.textDim });
     }
 
     // 中央技能面板
-    panel(ctx, CONSOLE_X, CONSOLE_Y, CONSOLE_W, CONSOLE_H, { fill: Palette.ink, border: Palette.gray1 });
-    // 面板两侧的小铆钉，增加暗黑式金属面板的感觉
-    PixelRenderer.fillRect(ctx, CONSOLE_X + 4, CONSOLE_Y + 4, 2, 2, Palette.gray3);
-    PixelRenderer.fillRect(ctx, CONSOLE_X + CONSOLE_W - 6, CONSOLE_Y + 4, 2, 2, Palette.gray3);
+    panel(ctx, CONSOLE_X, CONSOLE_Y, CONSOLE_W, CONSOLE_H, { fill: '#15111d', border: THEME.border });
+    PixelRenderer.fillRect(ctx, CONSOLE_X + 5, CONSOLE_Y + 4, 2, 2, THEME.borderBright);
+    PixelRenderer.fillRect(ctx, CONSOLE_X + CONSOLE_W - 7, CONSOLE_Y + 4, 2, 2, THEME.borderBright);
 
     // 左技能格：普通攻击（当前武器图标）
-    this.drawSkillBox(ctx, SKILL_L_X, SKILL_Y);
+    this.drawSkillBox(ctx, SKILL_L_X, SKILL_Y, false);
     if (def && inst) {
       const ax = WEAPON_ANCHOR_X[inst.kind ?? ''] ?? 8;
       sp.draw(ctx, def.sprite, SKILL_L_X + 4 + ax, SKILL_Y + 12);
@@ -167,30 +204,29 @@ export class GameHUD implements IScreen {
     }
     const cdRatio = w.weapons.cooldownRatio();
     if (cdRatio < 1) this.drawSkillCooldown(ctx, SKILL_L_X, SKILL_Y, 1 - cdRatio);
-    text(ctx, '左键', SKILL_L_X + SKILL_SIZE / 2, SKILL_LABEL_Y, { align: 'center', color: UI_COLORS.textDim });
+    text(ctx, '左键', SKILL_L_X + SKILL_SIZE / 2, SKILL_LABEL_Y, { align: 'center', color: THEME.textDim });
 
-    // 第二格：剑气斩（Q）——按住蓄力，松开释放；蓄力越久越远越痛，最多 3 秒
-    this.drawSkillBox(ctx, SKILL_Q_X, SKILL_Y);
-    sp.draw(ctx, 'skill_wave', SKILL_Q_X + SKILL_SIZE / 2, SKILL_Y + SKILL_SIZE / 2);
+    // 第二格：武器技能（右键 / Q）——按住蓄力，松开释放；图标随当前武器变化
+    this.drawSkillBox(ctx, SKILL_Q_X, SKILL_Y, p.charging);
+    sp.draw(ctx, def?.skillIcon ?? 'skill_wave', SKILL_Q_X + SKILL_SIZE / 2, SKILL_Y + SKILL_SIZE / 2);
     if (p.charging) {
       const t = Math.min(1, p.chargeTime / SWORD_WAVE_MAX_CHARGE);
       const full = t >= 1;
       const h = Math.round((SKILL_SIZE - 4) * t);
-      // 蓄力从底部向上填充（青 → 蓄满金色），蓄满时金色描边闪烁
       ctx.globalAlpha = 0.55;
       ctx.fillStyle = full ? '#ffd24a' : '#8ee8d0';
       ctx.fillRect(SKILL_Q_X + 2, SKILL_Y + 2 + (SKILL_SIZE - 4 - h), SKILL_SIZE - 4, h);
       ctx.globalAlpha = 1;
       if (full && Math.floor(w.time.elapsed * 12) % 2 === 0) {
-        PixelRenderer.rect(ctx, SKILL_Q_X, SKILL_Y, SKILL_SIZE, SKILL_SIZE, '#ffd24a');
+        PixelRenderer.rect(ctx, SKILL_Q_X - 1, SKILL_Y - 1, SKILL_SIZE + 2, SKILL_SIZE + 2, '#ffd24a');
       }
     } else if (p.skillCooldown > 0) {
       this.drawSkillCooldown(ctx, SKILL_Q_X, SKILL_Y, Math.min(1, p.skillCooldown / p.skillCooldownMax));
     }
-    text(ctx, '右键', SKILL_Q_X + SKILL_SIZE / 2, SKILL_LABEL_Y, { align: 'center', color: p.charging ? UI_COLORS.accent : UI_COLORS.textDim });
+    text(ctx, '右键', SKILL_Q_X + SKILL_SIZE / 2, SKILL_LABEL_Y, { align: 'center', color: p.charging ? THEME.accent : THEME.textDim });
 
     // 中间：切换武器格（显示另一把武器，没有则显示切换图标）
-    this.drawSkillBox(ctx, SWAP_X, SKILL_Y);
+    this.drawSkillBox(ctx, SWAP_X, SKILL_Y, false);
     const alt = p.weapons[1 - p.activeWeapon];
     const altDef = alt && alt.kind ? WEAPON_DEFS[alt.kind] : null;
     if (alt && altDef) {
@@ -201,53 +237,58 @@ export class GameHUD implements IScreen {
       sp.draw(ctx, 'skill_swap', SWAP_X + SKILL_SIZE / 2, SKILL_Y + SKILL_SIZE / 2);
       ctx.globalAlpha = 1;
     }
-    text(ctx, 'R', SWAP_X + SKILL_SIZE / 2, SKILL_LABEL_Y, { align: 'center', color: UI_COLORS.textDim });
+    text(ctx, 'R', SWAP_X + SKILL_SIZE / 2, SKILL_LABEL_Y, { align: 'center', color: THEME.textDim });
 
-    // 腰带：4 个道具格（显示前 4 个被动道具）
+    // 腰带：4 个道具格（显示前 4 个被动道具 + 层数角标）
     for (let i = 0; i < 4; i++) {
       const bx = BELT_X + i * SLOT_STEP;
       const by = SKILL_Y + 4;
-      sp.draw(ctx, 'ui_slot', bx, by);
       const item = w.items.items[i];
-      if (item) sp.draw(ctx, `item_${item.id}`, bx + 8, by + 8);
+      if (item) {
+        const idef = ITEM_BY_ID[item.id];
+        slotFrame(ctx, sp, bx, by, { rarity: idef ? idef.rarity : undefined });
+        sp.draw(ctx, `item_${item.id}`, bx + 8, by + 8);
+        countBadge(ctx, bx, by, item.count);
+      } else {
+        sp.draw(ctx, 'ui_slot', bx, by);
+      }
     }
-    text(ctx, '道具', BELT_X + 2 * SLOT_STEP - 2, SKILL_LABEL_Y, { align: 'center', color: UI_COLORS.textDim });
+    text(ctx, '道具', BELT_X + 2 * SLOT_STEP - 2, SKILL_LABEL_Y, { align: 'center', color: THEME.textDim });
 
     // 右技能格：闪避
-    this.drawSkillBox(ctx, SKILL_R_X, SKILL_Y);
+    this.drawSkillBox(ctx, SKILL_R_X, SKILL_Y, false);
     sp.draw(ctx, 'skill_dodge', SKILL_R_X + SKILL_SIZE / 2, SKILL_Y + SKILL_SIZE / 2);
     if (p.dodgeCooldown > 0) {
       this.drawSkillCooldown(ctx, SKILL_R_X, SKILL_Y, Math.min(1, p.dodgeCooldown / p.dodgeCooldownMax));
     }
-    text(ctx, '空格', SKILL_R_X + SKILL_SIZE / 2, SKILL_LABEL_Y, { align: 'center', color: UI_COLORS.textDim });
+    text(ctx, '空格', SKILL_R_X + SKILL_SIZE / 2, SKILL_LABEL_Y, { align: 'center', color: THEME.textDim });
 
     // 左下：生命宝珠
-    this.drawOrb(ctx, LIFE_ORB_X, ORB_Y, ORB_R, p.stats.maxHp > 0 ? p.hp / p.stats.maxHp : 0, Palette.red3, Palette.red1, Palette.red4);
+    this.drawOrb(ctx, LIFE_ORB_X, ORB_Y, ORB_R, p.stats.maxHp > 0 ? p.hp / p.stats.maxHp : 0, THEME.hp, THEME.hpDark, THEME.hpLight);
     text(ctx, `${Math.max(0, Math.ceil(p.hp))}/${p.stats.maxHp}`, LIFE_ORB_X, ORB_Y - 12, { align: 'center', color: Palette.white });
     if (p.shield > 0) {
       sp.draw(ctx, 'ui_shield', LIFE_ORB_X + ORB_R + 14, ORB_Y - 10);
-      text(ctx, `×${p.shield}`, LIFE_ORB_X + ORB_R + 22, ORB_Y - 16, { color: UI_COLORS.shield });
+      text(ctx, `×${p.shield}`, LIFE_ORB_X + ORB_R + 22, ORB_Y - 16, { color: THEME.mana });
     }
 
-    // 右下：经验宝珠
+    // 右下：经验宝珠（青绿色）
     const xpRatio = p.xpToNext > 0 ? Math.min(1, p.xp / p.xpToNext) : 0;
-    this.drawOrb(ctx, XP_ORB_X, ORB_Y, ORB_R, xpRatio, UI_COLORS.xp, UI_COLORS.xpBack, Palette.blue5);
+    this.drawOrb(ctx, XP_ORB_X, ORB_Y, ORB_R, xpRatio, THEME.xp, THEME.xpDeep, THEME.xpLight);
     text(ctx, `Lv${p.level}`, XP_ORB_X, ORB_Y - 12, { align: 'center', color: Palette.white });
   }
 
-  /** 暗黑 2 风格的技能格：深色底 + 立体边框 + 四角高光；冷却由外层叠加 */
-  private drawSkillBox(ctx: CanvasRenderingContext2D, x: number, y: number): void {
-    PixelRenderer.fillRect(ctx, x, y, SKILL_SIZE, SKILL_SIZE, Palette.gray2);
-    PixelRenderer.fillRect(ctx, x + 1, y + 1, SKILL_SIZE - 2, SKILL_SIZE - 2, Palette.dark);
-    // 内凹阴影：上、左暗；下、右亮
-    PixelRenderer.fillRect(ctx, x + 1, y + 1, SKILL_SIZE - 2, 1, Palette.ink);
-    PixelRenderer.fillRect(ctx, x + 1, y + 1, 1, SKILL_SIZE - 2, Palette.ink);
+  /** 暗黑 2 风格的技能格：深色底 + 立体边框 + 四角金饰；冷却 / 蓄力由外层叠加 */
+  private drawSkillBox(ctx: CanvasRenderingContext2D, x: number, y: number, active: boolean): void {
+    PixelRenderer.fillRect(ctx, x, y, SKILL_SIZE, SKILL_SIZE, active ? THEME.borderFocus : THEME.border);
+    PixelRenderer.fillRect(ctx, x + 1, y + 1, SKILL_SIZE - 2, SKILL_SIZE - 2, '#15111d');
+    PixelRenderer.fillRect(ctx, x + 1, y + 1, SKILL_SIZE - 2, 1, '#06050a');
+    PixelRenderer.fillRect(ctx, x + 1, y + 1, 1, SKILL_SIZE - 2, '#06050a');
     PixelRenderer.fillRect(ctx, x + 1, y + SKILL_SIZE - 2, SKILL_SIZE - 2, 1, Palette.gray1);
     PixelRenderer.fillRect(ctx, x + SKILL_SIZE - 2, y + 1, 1, SKILL_SIZE - 2, Palette.gray1);
-    PixelRenderer.fillRect(ctx, x, y, 2, 2, Palette.gray3);
-    PixelRenderer.fillRect(ctx, x + SKILL_SIZE - 2, y, 2, 2, Palette.gray3);
-    PixelRenderer.fillRect(ctx, x, y + SKILL_SIZE - 2, 2, 2, Palette.gray3);
-    PixelRenderer.fillRect(ctx, x + SKILL_SIZE - 2, y + SKILL_SIZE - 2, 2, 2, Palette.gray3);
+    PixelRenderer.fillRect(ctx, x, y, 2, 2, active ? Palette.gold4 : THEME.borderBright);
+    PixelRenderer.fillRect(ctx, x + SKILL_SIZE - 2, y, 2, 2, active ? Palette.gold4 : THEME.borderBright);
+    PixelRenderer.fillRect(ctx, x, y + SKILL_SIZE - 2, 2, 2, active ? Palette.gold4 : THEME.borderBright);
+    PixelRenderer.fillRect(ctx, x + SKILL_SIZE - 2, y + SKILL_SIZE - 2, 2, 2, active ? Palette.gold4 : THEME.borderBright);
   }
 
   /** 技能冷却：从顶部向下压暗，ratio 为剩余冷却比例（0..1） */
@@ -260,16 +301,24 @@ export class GameHUD implements IScreen {
     ctx.globalAlpha = 1;
   }
 
-  /** 宝珠：金属外框 + 暗色玻璃 + 按比例填充的液体 + 液面高光 + 左上玻璃反光 */
-  private drawOrb(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number, ratio: number, fill: string, back: string, light: string): void {
+  /** 宝珠：暗金金属框 + 暗色玻璃 + 按比例填充的液体 + 液面高光 + 左上玻璃反光 */
+  private drawOrb(
+    ctx: CanvasRenderingContext2D,
+    cx: number,
+    cy: number,
+    r: number,
+    ratio: number,
+    fill: string,
+    back: string,
+    light: string
+  ): void {
     const clamped = Math.max(0, Math.min(1, ratio));
-    // 外框（金属环）
-    PixelRenderer.circle(ctx, cx, cy, r + 3, Palette.black, true);
-    PixelRenderer.circle(ctx, cx, cy, r + 2, Palette.gray1, true);
-    PixelRenderer.circle(ctx, cx, cy, r + 1, Palette.stone4, false);
-    // 空玻璃底色
+    PixelRenderer.circle(ctx, cx + 1, cy + 2, r + 3, THEME.shadow, true);
+    PixelRenderer.circle(ctx, cx, cy, r + 3, '#06050a', true);
+    PixelRenderer.circle(ctx, cx, cy, r + 2, THEME.border, true);
+    PixelRenderer.circle(ctx, cx, cy, r + 1, THEME.borderBright, false);
+    PixelRenderer.circle(ctx, cx - 1, cy - 1, r + 1, THEME.accent, false);
     PixelRenderer.circle(ctx, cx, cy, r, back, true);
-    // 液体：从底部按比例向上填充
     const level = Math.round(cy + r - 2 * r * clamped);
     for (let y = Math.max(cy - r, level); y <= cy + r; y++) {
       const dy = y - cy;
@@ -277,13 +326,11 @@ export class GameHUD implements IScreen {
       if (half <= 0) continue;
       PixelRenderer.fillRect(ctx, cx - half + 1, y, half * 2 - 1, 1, fill);
     }
-    // 液面亮线
     if (clamped > 0.04 && level > cy - r + 1) {
       const dy = level - cy;
       const half = Math.floor(Math.sqrt(Math.max(0, r * r - dy * dy)));
       if (half > 2) PixelRenderer.fillRect(ctx, cx - half + 2, level, half * 2 - 4, 1, light);
     }
-    // 玻璃反光（左上角一小块弧形高光）
     ctx.globalAlpha = 0.8;
     PixelRenderer.circle(ctx, cx - Math.round(r * 0.45), cy - Math.round(r * 0.48), 2, Palette.white, true);
     PixelRenderer.fillRect(ctx, cx - Math.round(r * 0.2), cy - Math.round(r * 0.72), 2, 1, Palette.white);
@@ -291,50 +338,119 @@ export class GameHUD implements IScreen {
   }
 
   // ============================================================
-  // 电脑模式：右上角暗黑 2 式小纸娃娃装备栏
-  //     [饰1][饰2]
-  // [武1][护甲][武2]
+  // 电脑模式：右上角暗黑 2 式小纸娃娃装备栏 + 道具格 + 属性速览
   // ============================================================
 
   private drawEquipmentPC(ctx: CanvasRenderingContext2D): void {
     const p = this.world.player;
     const x0 = LOGICAL_W - 3 * SLOT_STEP - 2;
     const y0 = 24;
-    this.drawSlot(ctx, p.accessories[0], x0 + SLOT_STEP, y0, false, 'ui_star');
-    this.drawSlot(ctx, p.accessories[1], x0 + SLOT_STEP * 2, y0, false, 'ui_star');
-    this.drawSlot(ctx, p.weapons[0], x0, y0 + SLOT_STEP, p.activeWeapon === 0, 'ui_sword');
-    this.drawSlot(ctx, p.armor, x0 + SLOT_STEP, y0 + SLOT_STEP, false, 'ui_def');
-    this.drawSlot(ctx, p.weapons[1], x0 + SLOT_STEP * 2, y0 + SLOT_STEP, p.activeWeapon === 1, 'ui_sword');
+    this.drawSlot(ctx, p.accessories[0], x0 + SLOT_STEP, y0, false, 'ui_star', '饰品');
+    this.drawSlot(ctx, p.accessories[1], x0 + SLOT_STEP * 2, y0, false, 'ui_star', '饰品');
+    this.drawSlot(ctx, p.weapons[0], x0, y0 + SLOT_STEP, p.activeWeapon === 0, 'ui_sword', '主武器');
+    this.drawSlot(ctx, p.armor, x0 + SLOT_STEP, y0 + SLOT_STEP, false, 'ui_def', '护甲');
+    this.drawSlot(ctx, p.weapons[1], x0 + SLOT_STEP * 2, y0 + SLOT_STEP, p.activeWeapon === 1, 'ui_sword', '副武器');
   }
 
-  /** 装备格：空槽显示淡色部位提示图标；已装备显示装备图标 + 右下角稀有度宝石 */
-  private drawSlot(ctx: CanvasRenderingContext2D, inst: EquipmentInstance | null, x: number, y: number, selected: boolean, hintKey: string): void {
+  /** 装备格：空槽显示淡色部位提示图标；已装备显示装备图标 + 品质框 + 稀有度宝石；悬停显示词条 */
+  private drawSlot(
+    ctx: CanvasRenderingContext2D,
+    inst: EquipmentInstance | null,
+    x: number,
+    y: number,
+    selected: boolean,
+    hintKey: string,
+    slotLabel: string
+  ): void {
     const sp = this.world.sprites;
-    sp.draw(ctx, selected ? 'ui_slot_sel' : 'ui_slot', x, y);
+    const hovered = this.hoverAt(x, y, SLOT);
     if (inst) {
+      slotFrame(ctx, sp, x, y, { selected, rarity: inst.rarity, hovered });
       sp.draw(ctx, inst.sprite, x + 8, y + 8);
       PixelRenderer.fillRect(ctx, x + 12, y + 12, 3, 3, Palette.black);
       PixelRenderer.fillRect(ctx, x + 13, y + 13, 2, 2, RARITY_COLORS[inst.rarity]);
     } else {
+      sp.draw(ctx, selected ? 'ui_slot_sel' : 'ui_slot', x, y);
       ctx.globalAlpha = 0.28;
       sp.draw(ctx, hintKey, x + 8, y + 8);
       ctx.globalAlpha = 1;
     }
+    if (hovered) {
+      if (inst) {
+        const mods = describeMods(inst.mods);
+        const lines: { text: string; color?: string }[] = [{ text: `${RARITY_NAMES[inst.rarity]} · ${slotLabel}`, color: rarityColor(inst.rarity) }];
+        if (mods) for (const l of wrapPixels(mods, 160)) lines.push({ text: l });
+        if (inst.kind) {
+          const d = WEAPON_DEFS[inst.kind];
+          for (const l of wrapPixels(`技能：${d.skillName} — ${d.skillDesc}`, 160)) lines.push({ text: l, color: THEME.textDim });
+        } else if (inst.desc) {
+          for (const l of wrapPixels(inst.desc, 160)) lines.push({ text: l, color: THEME.textDim });
+        }
+        this.tip = { x: 560 - 184, y: y + 22, title: inst.name, titleColor: rarityColor(inst.rarity), lines };
+      } else {
+        this.tip = { x: 560 - 184, y: y + 22, title: `${slotLabel}（空）`, titleColor: THEME.textDim, lines: [{ text: '在背包中装备对应物品', color: THEME.textDim }] };
+      }
+    }
   }
 
-  /** 电脑模式道具栏：右侧装备栏下方，3 列 */
+  /** 电脑模式道具栏：装备栏下方 4 列道具格（品质框 + 层数角标 + 悬停说明） */
   private drawItemsPC(ctx: CanvasRenderingContext2D): void {
     const items = this.world.items.items;
     const sp = this.world.sprites;
-    const x0 = LOGICAL_W - 3 * 14 - 4;
-    const y0 = 64;
-    for (let i = 0; i < items.length && i < MAX_ITEM_ICONS; i++) {
-      sp.draw(ctx, `item_${items[i].id}`, x0 + (i % 3) * 14 + 6, y0 + Math.floor(i / 3) * 14 + 6);
+    for (let i = 0; i < items.length && i < 14; i++) {
+      const bx = ITEMS_X + (i % ITEMS_COLS) * 17;
+      const by = ITEMS_Y + Math.floor(i / ITEMS_COLS) * 17;
+      const def = ITEM_BY_ID[items[i].id];
+      const hovered = this.hoverAt(bx, by, SLOT) && this.tip === null;
+      slotFrame(ctx, sp, bx, by, { rarity: def ? def.rarity : undefined, hovered });
+      sp.draw(ctx, `item_${items[i].id}`, bx + 8, by + 8);
+      countBadge(ctx, bx, by, items[i].count);
+      if (hovered && def) {
+        const lines: { text: string; color?: string }[] = [];
+        lines.push({ text: `${RARITY_NAMES[def.rarity]} · 持有 ${items[i].count}/${def.maxStacks}`, color: rarityColor(def.rarity) });
+        for (const tg of def.tags) lines.push({ text: `流派：${TAG_NAMES[tg]}`, color: SCHOOL_COLORS[tg] });
+        for (const l of wrapPixels(def.desc, 160)) lines.push({ text: l });
+        if (def.mods) {
+          const m = describeMods(def.mods);
+          for (const l of wrapPixels(`${m}（每层）`, 160)) lines.push({ text: l, color: THEME.good });
+        }
+        this.tip = { x: ITEMS_X - 190, y: by - 30, title: def.name, titleColor: rarityColor(def.rarity), lines };
+      }
+    }
+  }
+
+  private hoverAt(x: number, y: number, size: number): boolean {
+    if (this.input.isTouch) return false;
+    const s = this.input.state;
+    return s.pointerX >= x && s.pointerX < x + size && s.pointerY >= y && s.pointerY < y + size;
+  }
+
+  /** 右侧人物属性速览：8 项核心属性（PC 与触摸端共用） */
+  private drawStatsPanel(ctx: CanvasRenderingContext2D, x: number, y: number, touch: boolean): void {
+    const st = this.world.player.stats;
+    const rows: [string, string][] = [
+      ['攻击', String(Math.round(st.attack))],
+      ['防御', String(Math.round(st.defense))],
+      ['攻速', `${Math.round(st.attackSpeed * 100)}%`],
+      ['移速', `${Math.round(st.moveSpeed)}`],
+      ['暴击', `${Math.round(st.critRate * 100)}%`],
+      ['暴伤', `${Math.round(st.critDamage * 100)}%`],
+      ['吸血', `${Math.round(st.lifesteal * 100)}%`],
+      ['幸运', `${Math.round(st.luck)}`],
+    ];
+    const h = 21 + rows.length * 14 + 3;
+    panel(ctx, x, y, STATS_W, h, { fill: '#14101c', border: THEME.border, corners: false, shadow: !touch });
+    text(ctx, '属性', x + 6, y + 4, { color: THEME.accent });
+    PixelRenderer.fillRect(ctx, x + 5, y + 17, STATS_W - 10, 1, THEME.border);
+    for (let i = 0; i < rows.length; i++) {
+      const ly = y + 20 + i * 14;
+      text(ctx, rows[i][0], x + 6, ly, { color: THEME.textDim });
+      text(ctx, rows[i][1], x + STATS_W - 6, ly, { align: 'right', color: THEME.text });
     }
   }
 
   // ============================================================
-  // 触摸模式：紧凑布局（顶部状态栏 + 顶部武器条 + 右侧竖排装备）
+  // 触摸模式：紧凑布局（顶部状态栏 + 顶部武器条 + 右侧竖排装备 + 左下道具格）
   // ============================================================
 
   private drawTopBarTouch(ctx: CanvasRenderingContext2D): void {
@@ -342,45 +458,50 @@ export class GameHUD implements IScreen {
     const p = w.player;
     const sp = w.sprites;
 
-    ctx.globalAlpha = 0.6;
-    ctx.fillStyle = Palette.black;
+    ctx.globalAlpha = 0.72;
+    ctx.fillStyle = THEME.bgDeep;
     ctx.fillRect(0, 0, LOGICAL_W, TOP_H);
     ctx.globalAlpha = 1;
-    PixelRenderer.fillRect(ctx, 0, TOP_H, LOGICAL_W, 1, Palette.ink);
+    PixelRenderer.fillRect(ctx, 0, TOP_H, LOGICAL_W, 1, THEME.border);
 
-    text(ctx, `层${w.floor}/${MAX_FLOORS}`, 6, 4, { color: UI_COLORS.accent });
+    text(ctx, `层${w.floor}/${MAX_FLOORS}`, 6, 4, { color: THEME.accent });
 
     const hearts = Math.ceil(p.stats.maxHp / 2);
     const cy = TOP_H / 2;
     let x = 62;
-    for (let i = 0; i < hearts; i++) {
+    for (let i = 0; i < hearts && i < 16; i++) {
       const key = p.hp >= (i + 1) * 2 ? 'ui_heart_full' : p.hp >= i * 2 + 1 ? 'ui_heart_half' : 'ui_heart_empty';
       sp.draw(ctx, key, x + 4, cy);
       x += HEART_STEP;
     }
     if (p.shield > 0) {
       sp.draw(ctx, 'ui_shield', x + 5, cy);
-      text(ctx, String(p.shield), x + 11, 4, { color: UI_COLORS.shield });
+      text(ctx, String(p.shield), x + 11, 4, { color: Palette.blue4 });
       x += 22;
     }
 
     const lx = Math.max(x + 8, 220);
-    text(ctx, `Lv${p.level}`, lx, 4);
+    text(ctx, `Lv${p.level}`, lx, 4, { color: THEME.accent });
     const ratio = p.xpToNext > 0 ? Math.min(1, p.xp / p.xpToNext) : 0;
-    PixelRenderer.bar(ctx, lx + 32, 6, 76, 8, ratio, UI_COLORS.xp, UI_COLORS.xpBack);
+    meter(ctx, lx + 32, 5, 76, 9, ratio, THEME.xp, THEME.xpDeep, THEME.xpLight);
 
     // 金币：让开右上角的暂停按钮
     const goldText = String(p.gold);
     const right = LOGICAL_W - 40;
-    text(ctx, goldText, right, 4, { align: 'right', color: UI_COLORS.gold });
+    text(ctx, goldText, right, 4, { align: 'right', color: THEME.gold });
     sp.draw(ctx, 'ui_coin', right - PixelFont.measure(goldText) - 9, cy);
   }
 
   private drawItemsTouch(ctx: CanvasRenderingContext2D): void {
     const items = this.world.items.items;
     const sp = this.world.sprites;
-    for (let i = 0; i < items.length && i < MAX_ITEM_ICONS; i++) {
-      sp.draw(ctx, `item_${items[i].id}`, 4 + (i % 3) * 14 + 6, 80 + Math.floor(i / 3) * 14 + 6);
+    for (let i = 0; i < items.length && i < 14; i++) {
+      const bx = 4 + (i % 3) * 17;
+      const by = 78 + Math.floor(i / 3) * 17;
+      const def = ITEM_BY_ID[items[i].id];
+      slotFrame(ctx, sp, bx, by, { rarity: def ? def.rarity : undefined });
+      sp.draw(ctx, `item_${items[i].id}`, bx + 8, by + 8);
+      countBadge(ctx, bx, by, items[i].count);
     }
   }
 
@@ -388,15 +509,15 @@ export class GameHUD implements IScreen {
     const p = this.world.player;
     const x = LOGICAL_W - SLOT - 4;
     let y = 34; // 避开右上角暂停按钮
-    this.drawSlot(ctx, p.weapons[0], x, y, p.activeWeapon === 0, 'ui_sword');
+    this.drawSlot(ctx, p.weapons[0], x, y, p.activeWeapon === 0, 'ui_sword', '主武器');
     y += SLOT_STEP;
-    this.drawSlot(ctx, p.weapons[1], x, y, p.activeWeapon === 1, 'ui_sword');
+    this.drawSlot(ctx, p.weapons[1], x, y, p.activeWeapon === 1, 'ui_sword', '副武器');
     y += SLOT_STEP;
-    this.drawSlot(ctx, p.armor, x, y, false, 'ui_def');
+    this.drawSlot(ctx, p.armor, x, y, false, 'ui_def', '护甲');
     y += SLOT_STEP;
-    this.drawSlot(ctx, p.accessories[0], x, y, false, 'ui_star');
+    this.drawSlot(ctx, p.accessories[0], x, y, false, 'ui_star', '饰品');
     y += SLOT_STEP;
-    this.drawSlot(ctx, p.accessories[1], x, y, false, 'ui_star');
+    this.drawSlot(ctx, p.accessories[1], x, y, false, 'ui_star', '饰品');
   }
 
   private drawWeaponBarTouch(ctx: CanvasRenderingContext2D): void {
@@ -405,7 +526,7 @@ export class GameHUD implements IScreen {
     const sp = w.sprites;
     const x = Math.floor((LOGICAL_W - 200) / 2);
     const y = 24;
-    panel(ctx, x, y, 200, 24, { fill: Palette.ink, border: Palette.gray1 });
+    panel(ctx, x, y, 200, 24, { fill: '#15111d', border: THEME.border, corners: false, shadow: false });
 
     const inst = p.weapon;
     const def = inst && inst.kind ? WEAPON_DEFS[inst.kind] : null;
@@ -413,11 +534,11 @@ export class GameHUD implements IScreen {
       const ax = WEAPON_ANCHOR_X[inst.kind ?? ''] ?? 8;
       sp.draw(ctx, def.sprite, x + 4 + ax, y + 12);
       const dmg = Math.max(1, Math.round(p.stats.attack * def.damage));
-      text(ctx, `${def.name} 攻${dmg}`, x + 28, y + 3);
+      text(ctx, `${def.name} 攻${dmg}`, x + 28, y + 3, { color: THEME.text });
       PixelRenderer.fillRect(ctx, x + 28, y + 18, 120, 3, Palette.gray1);
-      PixelRenderer.fillRect(ctx, x + 28, y + 18, Math.round(120 * w.weapons.cooldownRatio()), 3, UI_COLORS.accent);
+      PixelRenderer.fillRect(ctx, x + 28, y + 18, Math.round(120 * w.weapons.cooldownRatio()), 3, THEME.accent);
     } else {
-      text(ctx, '空手', x + 28, y + 4, { color: UI_COLORS.textDim });
+      text(ctx, '空手', x + 28, y + 4, { color: THEME.textDim });
     }
 
     const dx = x + 162;
@@ -438,11 +559,13 @@ export class GameHUD implements IScreen {
     const hovered =
       p.pointerX >= BAG_BTN.x && p.pointerX < BAG_BTN.x + BAG_BTN.w && p.pointerY >= BAG_BTN.y && p.pointerY < BAG_BTN.y + BAG_BTN.h;
     panel(ctx, BAG_BTN.x, BAG_BTN.y, BAG_BTN.w, BAG_BTN.h, {
-      fill: hovered ? Palette.gray1 : Palette.ink,
-      border: hovered ? UI_COLORS.accent : Palette.gray1,
+      fill: hovered ? THEME.panelHover : '#15111d',
+      border: hovered ? THEME.borderFocus : THEME.border,
+      corners: false,
+      shadow: false,
     });
     this.world.sprites.draw(ctx, 'ui_bag', BAG_BTN.x + 10, BAG_BTN.y + 8);
-    text(ctx, '背包', BAG_BTN.x + 18, BAG_BTN.y + 2, { color: hovered ? UI_COLORS.accent : UI_COLORS.textDim });
+    text(ctx, '背包', BAG_BTN.x + 18, BAG_BTN.y + 2, { color: hovered ? THEME.accent : THEME.textDim });
   }
 
   // ============================================================
@@ -453,11 +576,11 @@ export class GameHUD implements IScreen {
     const focus = this.world.focus;
     if (!focus) return;
     const label = touch ? focus.prompt : `[E] ${focus.prompt}`;
-    const w = PixelFont.measure(label) + 12;
+    const w = PixelFont.measure(label) + 14;
     const x = Math.floor((LOGICAL_W - w) / 2);
     const y = touch ? 316 : 262;
-    panel(ctx, x, y, w, 18, { fill: Palette.ink, border: UI_COLORS.accent });
-    text(ctx, label, x + 6, y + 3);
+    panel(ctx, x, y, w, 18, { fill: THEME.panelDeep, border: THEME.accent, corners: false });
+    text(ctx, label, x + 7, y + 3, { color: THEME.text });
   }
 
   private drawBossBar(ctx: CanvasRenderingContext2D, touch: boolean): void {
@@ -476,15 +599,18 @@ export class GameHUD implements IScreen {
     const name = 'bossDef' in boss ? (boss as unknown as { bossDef: { name: string } }).bossDef.name : boss.def.name;
     // 触摸模式下武器栏在顶部居中（24..48），Boss 血条要让到它下面
     const y = touch ? 54 : 28;
-    text(ctx, name, LOGICAL_W / 2, y, { align: 'center', color: Palette.purple5 });
-    PixelRenderer.bar(ctx, 220, y + 14, 200, 7, Math.max(0, boss.hp / boss.maxHp), UI_COLORS.hp, UI_COLORS.hpBack);
+    ctx.globalAlpha = 0.55;
+    PixelRenderer.fillRect(ctx, 214, y - 2, 212, 28, '#06050a');
+    ctx.globalAlpha = 1;
+    text(ctx, name, LOGICAL_W / 2, y, { align: 'center', color: THEME.mana });
+    meter(ctx, 220, y + 15, 200, 8, Math.max(0, boss.hp / boss.maxHp), THEME.hp, THEME.hpDark, THEME.hpLight);
     // 阶段刻度：在 Boss 血条上标出阶段切换的血量阈值
     const def = (boss as unknown as { bossDef?: { phases?: { hpThreshold: number }[] } }).bossDef;
     if (def && def.phases) {
       for (let i = 1; i < def.phases.length; i++) {
         const tx = 220 + Math.round(200 * Math.min(1, def.phases[i].hpThreshold));
-        PixelRenderer.fillRect(ctx, tx, y + 14, 1, 7, Palette.black);
-        PixelRenderer.fillRect(ctx, tx, y + 13, 1, 1, UI_COLORS.accent);
+        PixelRenderer.fillRect(ctx, tx, y + 15, 2, 8, Palette.black);
+        PixelRenderer.fillRect(ctx, tx, y + 14, 2, 2, THEME.accent);
       }
     }
   }
