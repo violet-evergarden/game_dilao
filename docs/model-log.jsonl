@@ -28,3 +28,4 @@
 {"taskId":"FEAT-WEAPON-FACING","task":"武器朝向跟随人物方向：移动时随上下左右转向，站定随瞄准，攻击时朝瞄准方向","type":"standard","model":"DeepSeek-Flash","self":true,"status":"ok","note":"IPlayer 增加 weaponAngle / attackPose；Player 维护；Renderer.drawWeapon 按是否在攻击选择方向；新增单元测试"}
 {"taskId":"FIX-FX-INVENTORY","task":"修复伤害数字不消失（World 未调用 fx.update）、伤害数字改红色、人物背包完善（装备对比/秒伤对比/流派标签/容量与层数/回车快捷装备）","type":"standard","model":"DeepSeek-Flash","self":true,"status":"ok"}
 {"taskId":"FEAT-SWORD-WAVE","task":"Q 技能「剑气斩」：按住蓄力（最多 3 秒）松开沿攻击方向发出剑气，蓄力越久距离越远伤害越高；蓄力指示与 HUD 技能格；切换武器改键 R；触摸端新增月牙按钮","type":"standard","model":"DeepSeek-Flash","self":true,"status":"ok"}
+{"taskId":"FIX-BAG-RMB","task":"新增 HUD 可点击背包按钮（PC/触摸通用，触摸不触发摇杆）、剑气斩改为鼠标右键蓄力释放、补充蓄力中移动测试","type":"standard","model":"DeepSeek-Flash","self":true,"status":"ok"}

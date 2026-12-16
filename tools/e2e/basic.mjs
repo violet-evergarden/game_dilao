@@ -28,6 +28,8 @@ export default async (page) => {
   assert(s.kills >= 1, '应至少击杀 1 只怪物');
   assert(s.lv >= 2 || picks === 0, '获得经验后应能升级');
 
+  // 升级界面可能恰好在此时弹出：先处理掉再测试暂停
+  for (let i = 0; i < 3 && (await info(page)).state === 'levelup'; i++) await pickUpgrade(page, false);
   await page.press('Escape');
   await page.wait(250);
   assert((await info(page)).state === 'paused', 'Esc 应暂停');
@@ -52,6 +54,13 @@ export default async (page) => {
   await page.wait(250);
   const before = await info(page);
   assert(before.state === 'playing', '再按 I 应关闭背包');
+
+  // 点击 HUD 上的「背包」按钮也能打开背包（逻辑 89,34 → 屏幕 178,68）
+  await page.click(178, 68);
+  await page.wait(250);
+  assert((await info(page)).state === 'inventory', '点击 HUD 背包按钮应打开背包');
+  await page.press('KeyI');
+  await page.wait(250);
 
   await page.eval('location.reload()');
   await page.wait(1500);

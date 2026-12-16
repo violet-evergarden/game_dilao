@@ -127,6 +127,8 @@ export interface GameEvents {
   'cmd:help': void;
   /** 关闭当前浮层，或从暂停 / 背包返回游戏 */
   'cmd:back': void;
+  /** 打开背包界面（点击 HUD 的背包按钮时发出） */
+  'cmd:inventory': void;
   /** 玩家在传送门按交互：前往 targetFloor 层（超过 MAX_FLOORS 时由 Game 判定为胜利） */
   'cmd:portal': { targetFloor: number };
   /** 玩家与商店货架交互：打开商店界面 */

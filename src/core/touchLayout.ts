@@ -14,3 +14,6 @@ export const TOUCH_BUTTONS = {
 
 /** 虚拟摇杆参数（半径与死区单位均为逻辑像素）。 */
 export const JOYSTICK = { maxRadius: 44, deadZone: 6 };
+
+/** 小地图右侧的「背包」按钮（HUD 绘制与输入命中共用同一矩形；触摸时点它不会启动摇杆）。 */
+export const HUD_BAG_BUTTON = { x: 66, y: 26, w: 46, h: 16 };

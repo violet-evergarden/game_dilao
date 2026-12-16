@@ -15,7 +15,7 @@ const PC: [string, string][] = [
   ['鼠标', '瞄准'],
   ['左键', '攻击'],
   ['空格', '闪避'],
-  ['Q', '剑气斩（按住蓄力）'],
+  ['右键', '剑气斩（按住蓄力）'],
   ['R', '切换武器'],
   ['E', '交互'],
   ['Tab', '地图'],
@@ -33,7 +33,7 @@ const MOBILE: [string, string][] = [
   ['右上角', '暂停'],
 ];
 
-const TIPS = ['清空房间里的怪物，门才会打开', '红色区域是技能预警，及时躲开', '按 Q 按住蓄力、松开释放剑气斩'];
+const TIPS = ['清空房间里的怪物，门才会打开', '红色区域是技能预警，及时躲开', '按住右键（或 Q）蓄力，松开释放剑气斩'];
 
 export class HelpScreen implements IScreen {
   constructor(private readonly world: IWorld, private readonly input: IInput) {}

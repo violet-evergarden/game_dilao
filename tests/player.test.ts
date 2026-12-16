@@ -464,15 +464,19 @@ describe('Player', () => {
     const { player, state, weapons } = makeEnv();
     player.reset(100, 100);
 
-    // 按住 Q 1 秒：进入蓄力并累计时长
+    // 按住 Q 1 秒：进入蓄力并累计时长；蓄力期间可以正常移动
     state.skillDown = true;
     state.skillHeld = true;
     player.update(1 / 60);
     state.skillDown = false;
     expect(player.charging).toBe(true);
+    const x0 = player.x;
+    state.moveX = 1;
     for (let i = 0; i < 59; i++) player.update(1 / 60);
     expect(player.chargeTime).toBeCloseTo(1, 5);
     expect(weapons.waveCharges).toHaveLength(0);
+    expect(player.x).toBeGreaterThan(x0 + 30); // 蓄力中照样向右移动
+    state.moveX = 0;
 
     // 松开 Q：释放剑气，charge 约为 1 秒
     state.skillHeld = false;

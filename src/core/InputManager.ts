@@ -5,7 +5,7 @@
 import type { IInput, InputState } from './contracts';
 import { LOGICAL_H, LOGICAL_W } from './contracts';
 import { distSq } from './math';
-import { JOYSTICK, TOUCH_BUTTONS } from './touchLayout';
+import { HUD_BAG_BUTTON, JOYSTICK, TOUCH_BUTTONS } from './touchLayout';
 
 type EdgeKey =
   | 'skillDown'
@@ -114,6 +114,8 @@ export class InputManager implements IInput {
 
   // 鼠标左键
   private mouseDown = false;
+  // 鼠标右键（剑气斩：按住蓄力，松开释放）
+  private rightMouseDown = false;
 
   /** 虚拟摇杆当前状态（只读快照，供 UI 绘制） */
   readonly joystick = { active: false, originX: 0, originY: 0, x: 0, y: 0 };
@@ -198,7 +200,7 @@ export class InputManager implements IInput {
     joy.y = this.joyCurY;
 
     s.attack = this.mouseDown || this.attackPointerCount > 0;
-    s.skillHeld = this.heldKeys.has('KeyQ') || this.skillPointerCount > 0;
+    s.skillHeld = this.heldKeys.has('KeyQ') || this.skillPointerCount > 0 || this.rightMouseDown;
     s.aimMode = this.isTouchFlag ? 'auto' : 'mouse';
     s.aimX = this.pointerX;
     s.aimY = this.pointerY;
@@ -231,6 +233,7 @@ export class InputManager implements IInput {
     this.attackPointerCount = 0;
     this.skillPointerCount = 0;
     this.mouseDown = false;
+    this.rightMouseDown = false;
     this.joystickActive = false;
     this.joystickId = null;
     this.joyOriginX = 0;
@@ -382,6 +385,16 @@ export class InputManager implements IInput {
   private readonly onPointerDown = (e: PointerEvent): void => {
     const isMouse = e.pointerType !== 'touch' && e.pointerType !== 'pen';
     if (isMouse) {
+      if (e.button === 2) {
+        // 右键：剑气斩开始蓄力（同时更新瞄准点）
+        this.isTouchFlag = false;
+        this.updatePointerPos(e);
+        if (!this.rightMouseDown) {
+          this.rightMouseDown = true;
+          this.latch('skillDown');
+        }
+        return;
+      }
       if (e.button !== 0) return;
       this.isTouchFlag = false;
       this.updatePointerPos(e);
@@ -395,8 +408,12 @@ export class InputManager implements IInput {
     const x = this.pointerX;
     const y = this.pointerY;
 
+    // 点在 HUD 背包按钮上：作为 UI 指针处理，不启动摇杆
+    const onBagButton =
+      x >= HUD_BAG_BUTTON.x && x < HUD_BAG_BUTTON.x + HUD_BAG_BUTTON.w && y >= HUD_BAG_BUTTON.y && y < HUD_BAG_BUTTON.y + HUD_BAG_BUTTON.h;
+
     // 左半屏且摇杆空闲：成为摇杆指针（落点即圆心）
-    if (x < LOGICAL_W / 2 && !this.joystickActive) {
+    if (!onBagButton && x < LOGICAL_W / 2 && !this.joystickActive) {
       this.joystickActive = true;
       this.joystickId = e.pointerId;
       this.joyOriginX = x;
@@ -437,6 +454,11 @@ export class InputManager implements IInput {
         this.mouseDown = false;
         this.latch('pointerReleased');
       }
+      if ((e.buttons & 2) === 0 && this.rightMouseDown) {
+        // 右键在画布外松开时兜底释放剑气
+        this.rightMouseDown = false;
+        this.latch('skillUp');
+      }
       return;
     }
 
@@ -462,6 +484,14 @@ export class InputManager implements IInput {
   private releasePointer(e: PointerEvent, cancelled: boolean): void {
     const isMouse = e.pointerType !== 'touch' && e.pointerType !== 'pen';
     if (isMouse) {
+      if (e.button === 2) {
+        // 右键松开：释放剑气斩
+        if (!cancelled && this.rightMouseDown) {
+          this.rightMouseDown = false;
+          this.latch('skillUp');
+        }
+        return;
+      }
       if (!cancelled && e.button !== 0) return;
       this.updatePointerPos(e);
       if (this.mouseDown) {

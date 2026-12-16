@@ -93,6 +93,14 @@ export class Game {
     ev.on('cmd:continue', () => this.continueGame());
     ev.on('cmd:resume', () => this.resume());
     ev.on('cmd:back', () => this.back());
+    ev.on('cmd:inventory', () => {
+      // 点击 HUD 上的背包按钮（PC 与触摸端通用）
+      if (this.world.state === 'playing') {
+        this.world.state = 'inventory';
+        this.inventory.onShow();
+        this.input.consumeEdges();
+      }
+    });
     ev.on('cmd:toMenu', () => this.toMenu());
     ev.on('cmd:settings', () => {
       this.overlay = 'settings';

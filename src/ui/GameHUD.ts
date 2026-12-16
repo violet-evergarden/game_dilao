@@ -5,8 +5,9 @@
  *   - 左下角：生命宝珠（红色，按生命比例液面高度）
  *   - 右下角：经验宝珠（蓝色，按经验比例液面高度，显示等级）
  *   - 底部中央：技能控制台——「攻击」技能格（当前武器图标 + 冷却，左键）、「剑气斩」技能格
- *     （Q 按住蓄力、松开释放，格内显示蓄力进度与冷却）、切换武器格（副武器图标，R）、
+ *     （鼠标右键 / Q 按住蓄力、松开释放，格内显示蓄力进度与冷却）、切换武器格（副武器图标，R）、
  *     4 格道具腰带、右侧「闪避」技能格（空格）
+ *   - 小地图右侧：可点击的「背包」按钮（PC 与触摸端通用，打开背包 / 人物属性面板）
  *   - 右上角：暗黑 2 式小纸娃娃装备栏——上排饰品 ×2，下排 武器 / 护甲 / 武器，下方为道具栏
  *   - 左上角：小地图 + 层数；顶部还有 Boss 血条与提示消息
  *
@@ -19,6 +20,7 @@ import { WEAPON_DEFS } from '../data/weapons';
 import { Palette, UI_COLORS } from '../renderer/Palette';
 import { PixelFont } from '../renderer/PixelFont';
 import { PixelRenderer } from '../renderer/PixelRenderer';
+import { HUD_BAG_BUTTON } from '../core/touchLayout';
 import { Minimap } from './Minimap';
 import { drawTouchControls } from './TouchControls';
 import type { JoystickView } from './TouchControls';
@@ -50,6 +52,8 @@ const ORB_R = 22;
 const ORB_Y = 333;
 const LIFE_ORB_X = 36;
 const XP_ORB_X = 604;
+/** 小地图右侧的背包按钮（可点击，PC 与触摸端通用；PC 也可按 I / B） */
+const BAG_BTN = HUD_BAG_BUTTON;
 
 /** 武器精灵的锚点 x（握柄位置），用于把 16×16 武器图标在 24×24 技能格里居中 */
 const WEAPON_ANCHOR_X: Record<string, number> = { shortsword: 3, longsword: 2, bow: 8, staff: 2, fire: 2 };
@@ -66,8 +70,20 @@ export class GameHUD implements IScreen {
   update(dt: number): void {
     updateToasts(dt);
     this.minimap.update();
-    if (this.input.state.map) this.fullMap = !this.fullMap;
-    if (this.fullMap && this.input.state.cancel) this.fullMap = false;
+    const st = this.input.state;
+    // 点击（或触摸）背包按钮：打开背包界面
+    if (
+      st.pointerPressed &&
+      st.pointerX >= BAG_BTN.x &&
+      st.pointerX < BAG_BTN.x + BAG_BTN.w &&
+      st.pointerY >= BAG_BTN.y &&
+      st.pointerY < BAG_BTN.y + BAG_BTN.h
+    ) {
+      this.world.events.emit('cmd:inventory');
+      return;
+    }
+    if (st.map) this.fullMap = !this.fullMap;
+    if (this.fullMap && st.cancel) this.fullMap = false;
   }
 
   render(ctx: CanvasRenderingContext2D): void {
@@ -85,6 +101,7 @@ export class GameHUD implements IScreen {
       this.drawEquipmentPC(ctx);
       this.drawConsole(ctx);
     }
+    this.drawBagButton(ctx);
     this.drawPrompt(ctx, touch);
     this.drawBossBar(ctx, touch);
     drawToasts(ctx);
@@ -170,7 +187,7 @@ export class GameHUD implements IScreen {
     } else if (p.skillCooldown > 0) {
       this.drawSkillCooldown(ctx, SKILL_Q_X, SKILL_Y, Math.min(1, p.skillCooldown / p.skillCooldownMax));
     }
-    text(ctx, 'Q', SKILL_Q_X + SKILL_SIZE / 2, SKILL_LABEL_Y, { align: 'center', color: p.charging ? UI_COLORS.accent : UI_COLORS.textDim });
+    text(ctx, '右键', SKILL_Q_X + SKILL_SIZE / 2, SKILL_LABEL_Y, { align: 'center', color: p.charging ? UI_COLORS.accent : UI_COLORS.textDim });
 
     // 中间：切换武器格（显示另一把武器，没有则显示切换图标）
     this.drawSkillBox(ctx, SWAP_X, SKILL_Y);
@@ -413,6 +430,19 @@ export class GameHUD implements IScreen {
       ctx.globalAlpha = 1;
     }
     sp.draw(ctx, 'skill_swap', dx + 20, y + 12);
+  }
+
+  /** 小地图右侧的背包按钮（点击打开背包 / 人物属性面板） */
+  private drawBagButton(ctx: CanvasRenderingContext2D): void {
+    const p = this.input.state;
+    const hovered =
+      p.pointerX >= BAG_BTN.x && p.pointerX < BAG_BTN.x + BAG_BTN.w && p.pointerY >= BAG_BTN.y && p.pointerY < BAG_BTN.y + BAG_BTN.h;
+    panel(ctx, BAG_BTN.x, BAG_BTN.y, BAG_BTN.w, BAG_BTN.h, {
+      fill: hovered ? Palette.gray1 : Palette.ink,
+      border: hovered ? UI_COLORS.accent : Palette.gray1,
+    });
+    this.world.sprites.draw(ctx, 'ui_bag', BAG_BTN.x + 10, BAG_BTN.y + 8);
+    text(ctx, '背包', BAG_BTN.x + 18, BAG_BTN.y + 2, { color: hovered ? UI_COLORS.accent : UI_COLORS.textDim });
   }
 
   // ============================================================
