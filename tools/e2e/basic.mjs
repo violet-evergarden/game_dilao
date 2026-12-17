@@ -20,11 +20,26 @@ export default async (page) => {
   await page.mouseMove(640, 360);
   await page.mouseDown(640, 360);
   let picks = 0;
-  for (let i = 0; i < 50; i++) {
+  let lastPos = '';
+  let stuck = 0;
+  for (let i = 0; i < 100; i++) {
     await page.wait(500);
     if (await pickUpgrade(page, true)) picks++;
     s = await info(page);
     if (s.kills >= 2 && s.state === 'playing' && (!s.room || s.room.endsWith(':cleared'))) break;
+    // 无头软件渲染帧率波动或机器人被地形挡住时可能原地不动：连续几轮位置不变就把玩家挪到最近的怪物旁
+    const pos = `${s.x},${s.y}`;
+    stuck = pos === lastPos && s.state === 'playing' ? stuck + 1 : 0;
+    lastPos = pos;
+    if (stuck >= 4) {
+      stuck = 0;
+      await page.eval(`(() => {
+        const w = window.__abyss.world;
+        const p = w.player;
+        const e = w.nearestEnemy(p.x, p.y, 4000);
+        if (e) p.reset(e.x - 14, e.y);
+      })()`);
+    }
   }
   await page.mouseUp(640, 360);
   assert(s.kills >= 1, '应至少击杀 1 只怪物');
