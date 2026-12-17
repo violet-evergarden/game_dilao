@@ -5,12 +5,12 @@
  *   - 左下角：生命宝珠（红色液面）；右下角：经验宝珠（青绿液面，显示等级）
  *   - 底部中央：技能控制台——普通攻击（当前武器图标 + 冷却）、武器技能（右键 / Q 按住蓄力，
  *     图标随武器变化，格内显示蓄力进度与冷却）、切换武器（R）、4 格道具腰带、闪避（空格）
- *   - 左上角：小地图 + 可点击的「背包」按钮；右上角：纸娃娃装备栏 + 道具格（4 列，悬停看说明）
- *   - 右侧：人物属性速览面板（攻击 / 防御 / 攻速 / 移速 / 暴击 / 暴伤 / 吸血 / 幸运）
+ *   - 左上角：放大的小地图（90×70）+ 可点击的「背包」按钮；右上角：纸娃娃装备栏 + 道具格（4 列，悬停看说明）
+ *   - 右侧常驻属性面板已隐藏：人物属性（攻击 / 防御 / 攻速 / 移速 / 暴击 / 暴伤 / 吸血 / 幸运）在背包界面查看（按 M / I / B 或点「背包」按钮）
  *   - 顶部：层数 / 金币；Boss 房显示 Boss 血条与阶段刻度
  *
  * 触摸模式：顶部状态栏（心形生命 + 经验条 + 金币）、顶部居中武器条、右侧竖排装备栏、
- * 左下道具格；操作按钮位于右半屏（见 touchLayout.ts）。
+ * 左下道具格（缩到放大的小地图下方）；操作按钮位于右半屏（见 touchLayout.ts）。
  */
 import { COMBO_WINDOW, LOGICAL_W, MAX_FLOORS, RARITY_COLORS, RoomType, SWORD_WAVE_MAX_CHARGE } from '../core/contracts';
 import type { EquipmentInstance, IEnemy, IInput, IScreen, IWorld } from '../core/contracts';
@@ -50,18 +50,21 @@ const ORB_R = 22;
 const ORB_Y = 333;
 const LIFE_ORB_X = 36;
 const XP_ORB_X = 604;
-/** 小地图右侧的背包按钮（可点击，PC 与触摸端通用；PC 也可按 I / B） */
+/** 小地图右侧的背包按钮（可点击，PC 与触摸端通用；PC 也可按 M / I / B） */
 const BAG_BTN = HUD_BAG_BUTTON;
+/** 常驻小地图的位置与尺寸（比旧版 60×48 放大到 90×70，格子 10×8 更容易辨认房间徽记） */
+const MINIMAP_X = 4;
+const MINIMAP_Y = 24;
+const MINIMAP_W = 90;
+const MINIMAP_H = 70;
 
 // ---- 电脑模式右侧信息区 ----
 /** 道具格：4 列 × 16px（最多 14 个），位于装备栏下方 */
 const ITEMS_X = LOGICAL_W - 4 * 17 - 2;
 const ITEMS_Y = 66;
 const ITEMS_COLS = 4;
-/** 人物属性速览面板 */
-const STATS_X = 566;
-const STATS_Y = 138;
-const STATS_W = 74;
+/** 触摸模式左下道具格的起始 y（放大的小地图底边 94 之下） */
+const ITEMS_TOUCH_Y = 98;
 
 /** 武器精灵的锚点 x（握柄位置），用于把 16×16 武器图标在 24×24 技能格里居中 */
 const WEAPON_ANCHOR_X: Record<string, number> = { shortsword: 3, longsword: 2, bow: 8, staff: 2, fire: 2 };
@@ -108,19 +111,16 @@ export class GameHUD implements IScreen {
   render(ctx: CanvasRenderingContext2D): void {
     const touch = this.input.isTouch;
     this.tip = null;
+    this.minimap.render(ctx, MINIMAP_X, MINIMAP_Y, MINIMAP_W, MINIMAP_H);
     if (touch) {
       this.drawTopBarTouch(ctx);
-      this.minimap.render(ctx, 4, 24, 60, 48);
       this.drawItemsTouch(ctx);
       this.drawEquipmentTouch(ctx);
       this.drawWeaponBarTouch(ctx);
-      this.drawStatsPanel(ctx, STATS_X, 126, true);
     } else {
       this.drawTopBarPC(ctx);
-      this.minimap.render(ctx, 4, 24, 60, 48);
       this.drawItemsPC(ctx);
       this.drawEquipmentPC(ctx);
-      this.drawStatsPanel(ctx, STATS_X, STATS_Y, false);
       this.drawConsole(ctx);
     }
     this.drawBagButton(ctx);
@@ -339,7 +339,7 @@ export class GameHUD implements IScreen {
   }
 
   // ============================================================
-  // 电脑模式：右上角暗黑 2 式小纸娃娃装备栏 + 道具格 + 属性速览
+  // 电脑模式：右上角暗黑 2 式小纸娃娃装备栏 + 道具格
   // ============================================================
 
   private drawEquipmentPC(ctx: CanvasRenderingContext2D): void {
@@ -426,30 +426,6 @@ export class GameHUD implements IScreen {
     return s.pointerX >= x && s.pointerX < x + size && s.pointerY >= y && s.pointerY < y + size;
   }
 
-  /** 右侧人物属性速览：8 项核心属性（PC 与触摸端共用） */
-  private drawStatsPanel(ctx: CanvasRenderingContext2D, x: number, y: number, touch: boolean): void {
-    const st = this.world.player.stats;
-    const rows: [string, string][] = [
-      ['攻击', String(Math.round(st.attack))],
-      ['防御', String(Math.round(st.defense))],
-      ['攻速', `${Math.round(st.attackSpeed * 100)}%`],
-      ['移速', `${Math.round(st.moveSpeed)}`],
-      ['暴击', `${Math.round(st.critRate * 100)}%`],
-      ['暴伤', `${Math.round(st.critDamage * 100)}%`],
-      ['吸血', `${Math.round(st.lifesteal * 100)}%`],
-      ['幸运', `${Math.round(st.luck)}`],
-    ];
-    const h = 21 + rows.length * 14 + 3;
-    panel(ctx, x, y, STATS_W, h, { fill: '#14101c', border: THEME.border, corners: false, shadow: !touch });
-    text(ctx, '属性', x + 6, y + 4, { color: THEME.accent });
-    PixelRenderer.fillRect(ctx, x + 5, y + 17, STATS_W - 10, 1, THEME.border);
-    for (let i = 0; i < rows.length; i++) {
-      const ly = y + 20 + i * 14;
-      text(ctx, rows[i][0], x + 6, ly, { color: THEME.textDim });
-      text(ctx, rows[i][1], x + STATS_W - 6, ly, { align: 'right', color: THEME.text });
-    }
-  }
-
   // ============================================================
   // 触摸模式：紧凑布局（顶部状态栏 + 顶部武器条 + 右侧竖排装备 + 左下道具格）
   // ============================================================
@@ -498,7 +474,7 @@ export class GameHUD implements IScreen {
     const sp = this.world.sprites;
     for (let i = 0; i < items.length && i < 14; i++) {
       const bx = 4 + (i % 3) * 17;
-      const by = 78 + Math.floor(i / 3) * 17;
+      const by = ITEMS_TOUCH_Y + Math.floor(i / 3) * 17;
       const def = ITEM_BY_ID[items[i].id];
       slotFrame(ctx, sp, bx, by, { rarity: def ? def.rarity : undefined });
       sp.draw(ctx, `item_${items[i].id}`, bx + 8, by + 8);
@@ -595,7 +571,7 @@ export class GameHUD implements IScreen {
     const label = `连击 ×${p.combo}`;
     const w = PixelFont.measure(label) + 16;
     const x = this.input.isTouch ? 60 : 8;
-    const y = 78;
+    const y = ITEMS_TOUCH_Y;
     ctx.globalAlpha = 0.82;
     PixelRenderer.panel(ctx, x, y, w, 17, { fill: THEME.panelDeep, border: tier === 0 ? THEME.border : color, corners: false });
     ctx.globalAlpha = 1;

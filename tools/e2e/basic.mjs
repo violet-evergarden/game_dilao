@@ -62,11 +62,19 @@ export default async (page) => {
   const before = s;
   assert(before.state === 'playing', '再按 I 应关闭背包');
 
-  // 点击 HUD 上的「背包」按钮也能打开背包（逻辑 89,34 → 屏幕 178,68）
-  await page.click(178, 68);
+  // M 键同样打开 / 关闭背包（查看人物属性）
+  await page.press('KeyM');
+  s = await waitFor(page, (v) => v.state === 'inventory');
+  assert(s.state === 'inventory', 'M 应打开背包（人物属性）');
+  await page.press('KeyM');
+  s = await waitFor(page, (v) => v.state === 'playing');
+  assert(s.state === 'playing', '再按 M 应关闭背包');
+
+  // 点击 HUD 上的「背包」按钮也能打开背包（小地图放大后按钮在逻辑 121,34 → 屏幕 242,68）
+  await page.click(242, 68);
   s = await waitFor(page, (v) => v.state === 'inventory');
   assert(s.state === 'inventory', '点击 HUD 背包按钮应打开背包');
-  await page.press('KeyI');
+  await page.press('KeyM');
   await waitFor(page, (v) => v.state === 'playing');
 
   await page.eval('location.reload()');

@@ -12,9 +12,9 @@ import { PixelRenderer } from '../renderer/PixelRenderer';
 import { THEME } from './theme';
 import { dim, panel, text } from './UIKit';
 
-/** 小地图每格像素（槽位），房间之间留 1 像素 */
-const CELL_W = 7;
-const CELL_H = 6;
+/** 小地图每格像素（槽位），房间之间留 1 像素（放大后可容纳 10×8 的色块与 5×5 房间徽记） */
+const CELL_W = 10;
+const CELL_H = 8;
 
 /** 已探索房间的填充色（按类型 / 状态） */
 const FILL = {

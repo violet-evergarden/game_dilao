@@ -385,6 +385,7 @@ export class InputManager implements IInput {
         return;
       case 'KeyI':
       case 'KeyB':
+      case 'KeyM':
         this.latch('inventory');
         return;
       case 'Enter':

@@ -3,7 +3,7 @@
  * 左列：暗黑 2 式纸娃娃装备栏（角色预览 + 品质格）+ 背包格 + 道具格（6 列 × 4 行，品质框 + 层数角标）；
  * 中列：完整属性面板（2 列 14 项）+ 流派共鸣标签 + 当前武器面板（含武器技能）；
  * 右列：详情面板（悬停快速预览 / 点击选中；装备对比用绿 / 红显示增减；道具显示流派凑数进度）+ 已获强化。
- * 操作：点击选中，悬停预览；装备 / 卸下 / 丢弃按钮或回车快捷操作；I / B / Esc / 关闭按钮退出。
+ * 操作：点击选中，悬停预览；装备 / 卸下 / 丢弃按钮或回车快捷操作；M / I / B / Esc / 关闭按钮退出。
  */
 import { RARITY_COLORS, RARITY_NAMES } from '../core/contracts';
 import type { EquipmentInstance, EquipSlot, IInput, IScreen, IWorld, StatMods } from '../core/contracts';
