@@ -24,6 +24,7 @@ import { PixelFont } from './PixelFont';
 import { playerSheet, playerViewDir } from './playerView';
 import { computeWeaponPose, HAND_COLORS, HAND_PATTERN } from './weaponView';
 import { hurtFlashColor, hurtRing, invulnBlinkAlpha, PLAYER_HURT_FLASH } from './feedback';
+import { pickFloorVariant } from './sprites/tileSprites';
 import type { GlowLight } from './Renderer';
 
 const TORCH_DECOR = 20;
@@ -761,6 +762,22 @@ export class ThreeWorld implements FxSink {
         const px = tx * TILE + ((TILE - f.w) >> 1) + f.ax;
         const py = ty * TILE + TILE - 1 - f.h + f.ay;
         this.drawSprite(key, px, py, { z: -18 + py * 0.01 });
+      }
+    }
+    // 水洼 / 积水微光：两帧交替的呼吸反光（与 Renderer 2D 动态层同一套规则）
+    const theme = world.floor;
+    const shineFrame = Math.floor(world.time.elapsed * 1.6) % 2;
+    const shineKey = `decor_puddle_shine#${shineFrame}`;
+    for (let ty = ty0; ty <= ty1; ty++) {
+      for (let tx = tx0; tx <= tx1; tx++) {
+        if (map.get(tx, ty) !== TileType.Floor) continue;
+        const i = map.index(tx, ty);
+        const dec = map.decor[i];
+        const puddleTile = dec === 10 ? 1 : pickFloorVariant(theme, map.variant[i]) === 8 ? 2 : 0;
+        if (puddleTile === 0) continue;
+        const px = tx * TILE + 8;
+        const py = ty * TILE + (puddleTile === 1 ? 8 : 6);
+        this.drawSprite(shineKey, px, py, { z: -18.4 + py * 0.01, alpha: puddleTile === 1 ? 0.9 : 0.65 });
       }
     }
   }

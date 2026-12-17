@@ -39,13 +39,17 @@ const UI_KEYS = [
 /** 模块名 → 必须包含的精灵 key */
 const REQUIRED: Record<string, string[]> = {
   tileSprites: [
-    ...THEMES.flatMap((t) => range(0, 3).map((v) => `floor_${t}_${v}`)),
-    ...THEMES.flatMap((t) => [`wall_${t}_top`, `wall_${t}_face`, `pillar_${t}`, `pit_${t}`]),
+    ...THEMES.flatMap((t) => range(0, 8).map((v) => `floor_${t}_${v}`)),
+    ...THEMES.flatMap((t) => [`wall_${t}_top`, `wall_${t}_top_b`, `wall_${t}_face`, `wall_${t}_face_b`, `wall_${t}_face_c`, `wall_${t}_face_s`, `pillar_${t}`, `pit_${t}`]),
     ...THEMES.flatMap((t) => ['h', 'v'].flatMap((o) => [`door_${t}_${o}_open`, `door_${t}_${o}_locked`])),
+    ...THEMES.flatMap((t) => [`door_${t}_arch`]),
   ],
   decorSprites: [
     'decor_crack_0', 'decor_crack_1', 'decor_bones_0', 'decor_bones_1', 'decor_moss_0', 'decor_moss_1',
     'decor_pebbles', 'decor_blood', 'decor_web', 'decor_puddle',
+    'decor_candles', 'decor_rubble', 'decor_mushrooms', 'decor_skulls', 'decor_vines', 'decor_chain',
+    'decor_barrel', 'decor_crate', 'decor_statue', 'decor_coffin', 'decor_broken_weapon',
+    'decor_chandelier', 'decor_altar', 'decor_idol', 'decor_runes', 'decor_puddle_shine',
     'torch', 'shop_stand', 'shopkeeper', 'portal', 'pickup_coin', 'pickup_heart',
     ...range(0, 4).flatMap((r) => [`chest_${r}_closed`, `chest_${r}_open`]),
   ],
@@ -171,6 +175,7 @@ function expectedSize(key: string): [number, number] | null {
   if (/^(chest_|shop_stand$|portal$|ui_slot)/.test(key)) return [16, 16];
   if (/^(item|eq)_/.test(key)) return [12, 12];
   if (/^pickup_/.test(key)) return [8, 8];
+  if (key === 'decor_puddle_shine') return [12, 6];
   return null;
 }
 
@@ -179,6 +184,7 @@ function expectedFrames(key: string): number {
   if (CHARACTERS.test(key)) return 13;
   if (key === 'ally_wisp' || key === 'portal' || key === 'pickup_coin') return 4;
   if (key === 'torch') return 3;
+  if (key === 'decor_puddle_shine') return 2;
   return 1;
 }
 

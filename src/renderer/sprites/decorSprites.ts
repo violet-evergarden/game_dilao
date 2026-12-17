@@ -229,6 +229,177 @@ const makeChain = (): string[] => {
   return g.rows();
 };
 
+/* ---------------------------------------------------------------- 场景摆件（第 8 批 V2 新增：木桶 / 木箱 / 石像 / 棺材 / 破损武器 / 吊灯 / 祭坛 / 神像 / 墙面符文） */
+
+/** 木桶：木板桶身 + 两道铁箍（左上受光） */
+const BARREL = [
+  '...000000...',
+  '..0PppppO0..',
+  '.0PppppppO0.',
+  '.0ppOppoOO0.',
+  '.0ppOppoO00.',
+  '05FF55555550',
+  '055555555550',
+  '.0ppOppoOO0.',
+  '.0ppOppoOO0.',
+  '05FF55555550',
+  '055555555550',
+  '.0pOppoOO00.',
+  '.0OppoOOO00.',
+  '..00000000..',
+];
+
+/** 木箱：木板 + 对角加固条 */
+const CRATE = [
+  '000000000000',
+  '0PppppppppO0',
+  '0pO0pppp0pO0',
+  '0ppO0pp0OpO0',
+  '0pppO00OppO0',
+  '0ppppOOpppO0',
+  '0ppppOOpppO0',
+  '0pppO00OppO0',
+  '0ppO0pp0OpO0',
+  '0pO0pppp0pO0',
+  '0Opooooooo00',
+  '000000000000',
+];
+
+/** 石像：兜帽守卫石雕 + 底座 */
+const STATUE = [
+  '....0000....',
+  '...0effe0...',
+  '..0efddee0..',
+  '..0ed00de0..',
+  '..0ed00de0..',
+  '..0efddee0..',
+  '.0defddee0..',
+  '.0ddeffed0..',
+  '.0de0dde00..',
+  '.0de0dde0...',
+  '..0d0dd0....',
+  '..0de0ed0...',
+  '.0defedee0..',
+  '.0ddccccd0..',
+  '0ddccccccb0.',
+  '00000000000.',
+];
+
+/** 棺材：木质棺盖 + 十字金饰（俯视） */
+const COFFIN = [
+  '..0000000000..',
+  '.0PppppppppO0.',
+  '0PppFppppFppO0',
+  '0pppFppppFppp0',
+  '0pppFFppFFppp0',
+  '0ppppFFFFpppp0',
+  '0pppppFFppppp0',
+  '0pppppFFppppO0',
+  '0Oooooooooooo0',
+  '.00000000000..',
+];
+
+/** 破损武器：插在地上的断剑与断箭 */
+const BROKEN_WEAPON = [
+  '............',
+  '....6.......',
+  '...676...6..',
+  '...06F..676.',
+  '....F...0F0.',
+  '....7....O..',
+  '...O7O...O..',
+  '..0OO0..0O0.',
+  '.000000.000.',
+];
+
+/** 吊灯：铁链吊着的三芯烛台（叠在墙顶瓦片上） */
+const CHANDELIER = [
+  '.......00.......',
+  '.......65.......',
+  '.......65.......',
+  '.......65.......',
+  '..0000.65.0000..',
+  '.05555055055550.',
+  '.05444444444450.',
+  '..055444444550..',
+  '...j..j..j......',
+  '..iKi.iKi.iKi...',
+  '..iFi.iFi.iFi...',
+  '...O...O...O....',
+];
+
+/** 装饰性小祭坛：石台 + 紫布金边 + 一支蜡烛 */
+const ALTAR = [
+  '..............',
+  '.....j........',
+  '....iKi.......',
+  '....oPo.......',
+  '..000OOOOOO...',
+  '.0efedddddc0..',
+  '.0fedZzZzyd0..',
+  '.0fedYYYYyd0..',
+  '.0dddZzZzyd0..',
+  '0ddcccccccb0..',
+  '0dcccccccccb..',
+  '000000000000..',
+];
+
+/** 小神像：石雕 + 发光眼窝 */
+const IDOL = [
+  '..000000..',
+  '.0edffde0.',
+  '.0ed00de0.',
+  '.0edffde0.',
+  '.0ddeed00.',
+  '..0dde0...',
+  '.0defed0..',
+  '.0ddeed0..',
+  '..0dde0...',
+  '..0dde0...',
+  '.0ccddc0..',
+  '0ccccccb0.',
+  '00000000..',
+];
+
+/** 墙面符文：发光的青色 / 金色刻痕（16×16 透明底叠层） */
+const RUNES = [
+  '................',
+  '...1U1....1J1...',
+  '...1U1....1J1...',
+  '...1U1.1..1J1...',
+  '...111.U1.111...',
+  '....1U1..1.1....',
+  '....1U1.1..1....',
+  '....111.1U11....',
+  '.....1..1U1.....',
+  '....1U11111.....',
+  '....1U1..J1.....',
+  '....111..J1.....',
+  '.....1...J1.....',
+  '.....1..111.....',
+  '.....1..........',
+  '................',
+];
+
+/** 水洼微光（2 帧，叠在积水 / 水洼装饰上做"呼吸"反光） */
+const PUDDLE_SHINE_0 = [
+  '............',
+  '..WWW..ww...',
+  '.WWwwW.wwW..',
+  '..www...WW..',
+  '............',
+  '............',
+];
+
+const PUDDLE_SHINE_1 = [
+  '............',
+  '....WWW..w..',
+  '...Wwww.WW..',
+  '....ww..ww..',
+  '............',
+  '............',
+];
+
 /* ---------------------------------------------------------------- 火把（3 帧） */
 
 const TORCH_0 = [
@@ -481,6 +652,16 @@ const build = (): (SpriteDef | SpriteSheetDef)[] => {
     def('decor_skulls', SKULLS),
     def('decor_vines', makeVines()),
     def('decor_chain', makeChain()),
+    def('decor_barrel', BARREL),
+    def('decor_crate', CRATE),
+    def('decor_statue', STATUE),
+    def('decor_coffin', COFFIN),
+    def('decor_broken_weapon', BROKEN_WEAPON),
+    def('decor_chandelier', CHANDELIER),
+    def('decor_altar', ALTAR),
+    def('decor_idol', IDOL),
+    def('decor_runes', RUNES),
+    sheet('decor_puddle_shine', [PUDDLE_SHINE_0, PUDDLE_SHINE_1].map((rows, i) => frame('decor_puddle_shine', i, rows, 6, 3))),
     sheet('torch', [TORCH_0, TORCH_1, TORCH_2].map((rows, i) => frame('torch', i, rows, 4, 9))),
   ];
 

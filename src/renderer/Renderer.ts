@@ -6,13 +6,14 @@
  * 渲染循环内不创建临时对象：实体排序使用复用的数组与稳定的插入排序。
  */
 import type { IEntity, IRenderer, IWorld } from '../core/contracts';
-import { Fog, LOGICAL_H, LOGICAL_W, RoomType, SWORD_WAVE_MAX_CHARGE, TILE, TileType } from '../core/contracts';
+import { Fog, LOGICAL_H, LOGICAL_W, RoomType, SECRET_WALL_DECOR, SWORD_WAVE_MAX_CHARGE, TILE, TileType } from '../core/contracts';
 import { PixelRenderer } from './PixelRenderer';
 import { playerSheet, playerViewDir } from './playerView';
 import { ThreeWorld } from './ThreeWorld';
 import { computeWeaponPose, drawHand2D } from './weaponView';
 import { hurtFlashColor, hurtRing, invulnBlinkAlpha, PLAYER_HURT_FLASH } from './feedback';
 import { paintRoomMotifs } from './roomDecor';
+import { pickFloorVariant } from './sprites/tileSprites';
 
 /** 装饰编号 1..10 对应的精灵 key（编号 20 是火把，单独处理）。 */
 export const DECOR_KEYS: readonly string[] = [
@@ -488,6 +489,21 @@ export class Renderer implements IRenderer {
         this.drawTorch(world.sprites, torchKey, tx * TILE, ty * TILE);
       }
     }
+
+    // 水洼 / 积水微光：两帧交替的呼吸反光（第 8 批 V2），画在静态地形之上、实体之下
+    const theme = world.floor;
+    const shineFrame = Math.floor(world.time.elapsed * 1.6) % 2;
+    const shineKey = `decor_puddle_shine#${shineFrame}`;
+    for (let ty = ty0; ty <= ty1; ty++) {
+      for (let tx = tx0; tx <= tx1; tx++) {
+        if (map.get(tx, ty) !== TileType.Floor) continue;
+        const i = map.index(tx, ty);
+        const dec = map.decor[i];
+        const puddleTile = dec === 10 ? 1 : pickFloorVariant(theme, map.variant[i]) === 8 ? 2 : 0;
+        if (puddleTile === 0) continue;
+        world.sprites.draw(this.ctx, shineKey, tx * TILE + 8, ty * TILE + (puddleTile === 1 ? 8 : 6), { alpha: puddleTile === 1 ? 0.9 : 0.65 });
+      }
+    }
   }
 
   /** 取（或构建）分块缓存，LRU 淘汰时同步释放 Three.js 网格 */
@@ -532,7 +548,7 @@ export class Renderer implements IRenderer {
         if (type === TileType.Void) continue;
 
         const i = map.index(tx, ty);
-        const variant = map.variant[i] % 6;
+        const variant = pickFloorVariant(theme, map.variant[i]);
         const lx = (tx - startX) * TILE;
         const ly = (ty - startY) * TILE;
         const floorKey = `floor_${theme}_${variant}`;
@@ -540,20 +556,25 @@ export class Renderer implements IRenderer {
         switch (type) {
           case TileType.Floor:
             this.drawTileSpriteAt(g, sprites, floorKey, lx, ly);
+            this.floorTone(g, lx, ly, tx, ty, map.variant[i]);
             break;
           case TileType.Wall: {
             const below = map.get(tx, ty + 1);
             const face = below !== TileType.Wall && below !== TileType.Void;
-            // 墙面 / 墙顶按哈希挑裂纹、苔藓、缺角变体，打散重复感
+            // 墙面 / 墙顶按哈希挑裂纹、苔藓、缺角变体，打散重复感；
+            // 可疑裂缝墙（decor = SECRET_WALL_DECOR）优先用专用暗门墙皮（隐藏房入口，G2 接入生成）
             const wv = (map.variant[i] >> 2) & 3;
             let wallKey: string;
-            if (face) wallKey = wv === 1 ? `wall_${theme}_face_b` : wv === 2 ? `wall_${theme}_face_c` : `wall_${theme}_face`;
-            else wallKey = wv === 3 ? `wall_${theme}_top_b` : `wall_${theme}_top`;
+            if (face) {
+              if (map.decor[i] === SECRET_WALL_DECOR) wallKey = `wall_${theme}_face_s`;
+              else wallKey = wv === 1 ? `wall_${theme}_face_b` : wv === 2 ? `wall_${theme}_face_c` : `wall_${theme}_face`;
+            } else wallKey = wv === 3 ? `wall_${theme}_top_b` : `wall_${theme}_top`;
             this.drawTileSpriteAt(g, sprites, wallKey, lx, ly);
             break;
           }
           case TileType.Pillar:
             this.drawTileSpriteAt(g, sprites, floorKey, lx, ly);
+            this.floorTone(g, lx, ly, tx, ty, map.variant[i]);
             this.drawTileSpriteAt(g, sprites, `pillar_${theme}`, lx, ly);
             break;
           case TileType.Pit:
@@ -563,6 +584,7 @@ export class Renderer implements IRenderer {
           case TileType.DoorLocked:
             // 门瓦片先画地板，门本身在动态图层绘制
             this.drawTileSpriteAt(g, sprites, floorKey, lx, ly);
+            this.floorTone(g, lx, ly, tx, ty, map.variant[i]);
             break;
           default:
             continue;
@@ -610,6 +632,8 @@ export class Renderer implements IRenderer {
         } else if (type === TileType.Wall) {
           const rim = theme === 3 ? '#c59bff' : '#aaa5bd';
           const rimDim = theme === 3 ? '#8a5fc4' : '#7a7590';
+          const belowWall = map.get(tx, ty + 1);
+          const face = belowWall !== TileType.Wall && belowWall !== TileType.Void;
           if (isOpen(up)) {
             g.fillStyle = rim;
             g.fillRect(lx, ly, TILE, 1);
@@ -627,6 +651,62 @@ export class Renderer implements IRenderer {
             g.fillRect(lx, ly + TILE - 2, TILE, 1);
             g.fillStyle = '#0d0b14';
             g.fillRect(lx, ly + TILE - 1, TILE, 1);
+          }
+          // 墙角过渡（第 8 批 V2）：只和空地"对角相邻"的墙顶格是房间外角——朝外两边补高光、
+          // 朝内的凹角压暗，并在外角点一块受光倒角石，让墙体转角有体积、不再是生硬的直角
+          if (!face && !isOpen(up) && !isOpen(down) && !isOpen(left) && !isOpen(right)) {
+            const dRD = isOpen(map.get(tx + 1, ty + 1));
+            const dLD = isOpen(map.get(tx - 1, ty + 1));
+            const dRU = isOpen(map.get(tx + 1, ty - 1));
+            const dLU = isOpen(map.get(tx - 1, ty - 1));
+            if (dRD || dLD || dRU || dLU) {
+              if (dRD || dLD) {
+                g.fillStyle = rim;
+                g.fillRect(lx, ly, TILE, 1);
+                g.fillStyle = rimDim;
+                g.fillRect(lx, ly + 1, TILE, 1);
+              }
+              if (dRU || dLU) {
+                g.fillStyle = rimDim;
+                g.fillRect(lx, ly + TILE - 2, TILE, 1);
+                g.fillStyle = '#0d0b14';
+                g.fillRect(lx, ly + TILE - 1, TILE, 1);
+              }
+              if (dRD || dRU) {
+                g.fillStyle = rim;
+                g.fillRect(lx, ly, 1, TILE);
+                g.fillStyle = rimDim;
+                g.fillRect(lx + 1, ly, 1, TILE);
+              }
+              if (dLD || dLU) {
+                g.fillStyle = rimDim;
+                g.fillRect(lx + TILE - 2, ly, 1, TILE);
+                g.fillStyle = '#0d0b14';
+                g.fillRect(lx + TILE - 1, ly, 1, TILE);
+              }
+              if (dRD) {
+                g.fillStyle = '#0d0b14';
+                g.fillRect(lx + TILE - 3, ly + TILE - 3, 3, 3);
+              }
+              if (dLD) {
+                g.fillStyle = '#0d0b14';
+                g.fillRect(lx, ly + TILE - 3, 3, 3);
+              }
+              if (dRU) {
+                g.fillStyle = '#0d0b14';
+                g.fillRect(lx + TILE - 3, ly, 3, 3);
+              }
+              if (dLU) {
+                g.fillStyle = '#0d0b14';
+                g.fillRect(lx, ly, 3, 3);
+              }
+              // 外角受光倒角石
+              g.fillStyle = rim;
+              if (dRD) g.fillRect(lx + 1, ly + 1, 2, 2);
+              else if (dLD) g.fillRect(lx + TILE - 3, ly + 1, 2, 2);
+              else if (dRU) g.fillRect(lx + 1, ly + TILE - 3, 2, 2);
+              else g.fillRect(lx + TILE - 3, ly + TILE - 3, 2, 2);
+            }
           }
         } else if (type === TileType.Pillar || type === TileType.Pit) {
           g.fillStyle = '#0d0b14';
@@ -654,27 +734,86 @@ export class Renderer implements IRenderer {
           const up = map.get(tx, ty - 1);
           const left = map.get(tx - 1, ty);
           const right = map.get(tx + 1, ty);
-          // 房间放大 3 倍后按更稀疏的概率摆放（大房间里保持点缀感而不是堆满）
+          // 房间放大 3 倍后按更稀疏的概率摆放（大房间里保持点缀感而不是堆满）；
+          // 第 8 批 V2：墙根 / 墙边新增木箱、木桶、小神像、破损武器、棺材；开阔地新增石像、小祭坛
           if (up === TileType.Wall) {
             if (hsh % 97 === 0) this.drawCenteredTileSprite(g, sprites, 'decor_candles', lx, ly);
             else if (hsh % 131 === 0) this.drawCenteredTileSprite(g, sprites, 'decor_skulls', lx, ly);
+            else if (hsh % 197 === 0) this.drawCenteredTileSprite(g, sprites, 'decor_crate', lx, ly);
+            else if (hsh % 211 === 0) this.drawCenteredTileSprite(g, sprites, 'decor_barrel', lx, ly);
+            else if (hsh % 223 === 0) this.drawCenteredTileSprite(g, sprites, 'decor_idol', lx, ly);
+            else if (hsh % 229 === 0) this.drawCenteredTileSprite(g, sprites, 'decor_broken_weapon', lx, ly);
           } else if ((left === TileType.Wall || right === TileType.Wall) && hsh % 107 === 0) {
             this.drawCenteredTileSprite(g, sprites, 'decor_rubble', lx, ly);
+          } else if ((left === TileType.Wall || right === TileType.Wall) && hsh % 241 === 0) {
+            this.drawCenteredTileSprite(g, sprites, 'decor_coffin', lx, ly);
           } else if (hsh % 149 === 0) {
             this.drawCenteredTileSprite(g, sprites, 'decor_mushrooms', lx, ly);
+          } else if (hsh % 251 === 0) {
+            this.drawCenteredTileSprite(g, sprites, 'decor_statue', lx, ly);
+          } else if (hsh % 181 === 0) {
+            this.drawCenteredTileSprite(g, sprites, 'decor_altar', lx, ly);
           }
         } else if (type === TileType.Wall) {
           const below = map.get(tx, ty + 1);
           const face = below !== TileType.Wall && below !== TileType.Void;
-          if (!face) continue;
           const wv = (hsh >> 5) & 31;
-          if (wv === 1) this.drawTileSpriteAt(g, sprites, 'decor_vines', lx, ly);
-          else if (wv === 4) this.drawCenteredTileSprite(g, sprites, 'decor_chain', lx, ly);
+          if (face) {
+            if (wv === 1) this.drawTileSpriteAt(g, sprites, 'decor_vines', lx, ly);
+            else if (wv === 4) this.drawCenteredTileSprite(g, sprites, 'decor_chain', lx, ly);
+            else if (wv === 7) this.drawCenteredTileSprite(g, sprites, 'decor_runes', lx, ly);
+          } else if (wv === 5 && (hsh & 3) === 0) {
+            // 吊灯：挂在侧面墙顶 / 墙角瓦片上（比藤蔓 / 铁链更稀疏，约 1/32 墙格）
+            this.drawCenteredTileSprite(g, sprites, 'decor_chandelier', lx, ly);
+          }
         }
       }
     }
 
+    // 拱门门楣（第 8 批 V2）：左右侧墙（两张瓦片纵向排列）的门洞正上方若是墙面，盖一块拱圈叠层
+    for (const room of world.dungeon.rooms) {
+      for (const door of room.doors) {
+        if (door.vertical) continue;
+        let topTile = -1;
+        let topTy = Infinity;
+        for (const idx of door.tiles) {
+          const ty2 = Math.floor(idx / map.width);
+          if (ty2 < topTy) {
+            topTy = ty2;
+            topTile = idx;
+          }
+        }
+        if (topTile < 0) continue;
+        const ax = topTile % map.width;
+        const ay = topTy - 1;
+        if (ax < startX || ax >= startX + CHUNK_TILES || ay < startY || ay >= startY + CHUNK_TILES) continue;
+        if (map.get(ax, ay) !== TileType.Wall) continue;
+        this.drawTileSpriteAt(g, sprites, `door_${theme}_arch`, (ax - startX) * TILE, (ay - startY) * TILE);
+      }
+    }
+
     return canvas;
+  }
+
+  /** 地面明暗分区（第 8 批 V2）：4×4 瓦片一区的低频哈希分出成片偏暗 / 偏亮区域，再叠加少量单格明暗，打散瓦片网格感 */
+  private floorTone(g: CanvasRenderingContext2D, lx: number, ly: number, tx: number, ty: number, hash: number): void {
+    const region = (((tx >> 2) * 374761393 + (ty >> 2) * 668265263) ^ 0x5bd1e995) >>> 0;
+    const r = region % 100;
+    if (r < 32) {
+      g.fillStyle = 'rgba(6, 4, 14, 0.13)';
+      g.fillRect(lx, ly, TILE, TILE);
+    } else if (r >= 86) {
+      g.fillStyle = 'rgba(210, 205, 235, 0.045)';
+      g.fillRect(lx, ly, TILE, TILE);
+    }
+    const m = hash % 9;
+    if (m === 0) {
+      g.fillStyle = 'rgba(6, 4, 14, 0.10)';
+      g.fillRect(lx, ly, TILE, TILE);
+    } else if (m === 1) {
+      g.fillStyle = 'rgba(210, 205, 235, 0.035)';
+      g.fillRect(lx, ly, TILE, TILE);
+    }
   }
 
   // ----------------------------------------------------------

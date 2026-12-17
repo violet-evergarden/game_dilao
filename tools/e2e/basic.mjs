@@ -1,7 +1,7 @@
 /**
  * 基本流程：主菜单 → 新游戏 → 战斗与升级 → 暂停 / 设置 / 背包 → 刷新 → 继续冒险。
  */
-import { assert, enterRoom, info, pickUpgrade, waitFor, waitReady } from './helpers.mjs';
+import { assert, enterRoom, info, pickUpgrade, stopBot, waitFor, waitReady } from './helpers.mjs';
 
 export default async (page) => {
   await page.wait(800);
@@ -59,8 +59,7 @@ export default async (page) => {
   assert(s.state === 'inventory', 'I 应打开背包');
   await page.press('KeyI');
   s = await waitFor(page, (v) => v.state === 'playing');
-  const before = s;
-  assert(before.state === 'playing', '再按 I 应关闭背包');
+  assert(s.state === 'playing', '再按 I 应关闭背包');
 
   // M 键同样打开 / 关闭背包（查看人物属性）
   await page.press('KeyM');
@@ -76,6 +75,14 @@ export default async (page) => {
   assert(s.state === 'inventory', '点击 HUD 背包按钮应打开背包');
   await page.press('KeyM');
   await waitFor(page, (v) => v.state === 'playing');
+
+  // 卸下机器人并等半秒让吸附中的金币 / 掉落结算完，再记录读档前的状态
+  // （否则暂停 / 背包往返期间机器人可能又捡到金币，导致读档对比误报）
+  await stopBot(page);
+  await page.wait(500);
+  s = await info(page);
+  const before = s;
+  assert(before.state === 'playing', '关闭背包后应回到游玩状态');
 
   await page.eval('location.reload()');
   // 等待页面重新加载完并回到主菜单（WebGL 初始化在无头软件渲染下可能稍慢）

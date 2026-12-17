@@ -697,3 +697,15 @@ menu ──新游戏/继续──▶ playing ◀──▶ paused
 - **`tests/sprites.test.ts` 新增审计**（865 → 2032 项）：`colors` 覆盖值必须在 `Palette` 内；单色帧不得是 `C`（`#e85aa8` 缺图占位色）且覆盖率 < 50%；孤立单像素（8 邻域无邻居）非 `decor_*` 为 0、`decor_*` ≤ 2；深色轮廓覆盖率（角色含幽灵 / Boss / 召唤物 ≥ 0.60、实体道具 / 装备 / 武器 / 投射物 / 宝箱 / 商店物件 ≥ 0.40）与暗部像素占比（角色 0.20～0.90、实体道具 ≥ 0.25）；实体道具每帧 ≥ 3 色；锚点为整数、在画布内、同表一致，角色锚点 `floor(w/2), h-1`（`ally_wisp` 居中）。
 - **`PixelGrid.outline` 修复**：旧实现用 `下标 ± 1` 再取模计算待描边格，画布左 / 右边缘会绕回到上一行行尾 / 下一行行首，`boss_bone` 骨杖贴右边缘时 9 帧在第 0 列出现孤立 `0` 像素；改为先判断越界再入队。新增 `tests/pixelGrid.test.ts`（描边边缘回归、内部描边、shift / scaleY 基础行为）。
 - **对照表复核**：用 `tools/sprite-preview.mjs` 生成角色 / Boss / 怪物 / 武器与道具 / 装备 / 事件 / 技能 / UI 图标两张放大对照表，确认调色板、描边与光源方向一致；16px 怪物与 32px 主角的分辨率落差评估留待 V5。
+
+### 17.10 地牢地面与墙壁升级（2026-12 第九批，IMPLEMENTATION_PLAN V2）
+
+- **地板变体 6 → 9 种**（`tileSprites.ts`）：新增 `floor_*_6` 破损（碎坑 + 深色底 + 亮边碎片）、`floor_*_7` 苔藓（第三层 `FLOOR` 字符映射为紫色晶簇斑）、`floor_*_8` 积水（左上高光浅水洼）；`FLOOR` 字符表追加 `K/S/V/W/G/E` 6 个占位字符。`pickFloorVariant(theme, hash)` 按主题权重表 `FLOOR_WEIGHTS`（每个主题 9 项权重和 100，`hash % 100` 落桶）选择变体：石制地牢 `[24,14,15,10,15,13,4,3,2]`、腐朽墓穴 `[12,16,12,11,10,15,8,12,4]`、深渊 `[15,14,14,9,12,16,12,2,6]`；Renderer 与 ThreeWorld（水洼微光判定）共用。
+- **明暗分区**（`Renderer.floorTone`）：4×4 瓦片一区的低频哈希分成约 32% 偏暗 / 14% 偏亮区块（`rgba(6,4,14,0.13)` / `rgba(210,205,235,0.045)`），再按 `hash % 9` 给少量单格叠 0.10 暗 / 0.035 亮，叠在地板之后、装饰与贴墙阴影之前（Pillar / Door 下的地板同样处理）。
+- **水洼 / 积水呼吸微光**：新精灵表 `decor_puddle_shine`（12×6，2 帧，锚点 6,3）；可见范围内 `decor=10`（水洼装饰）或地板变体为 8 的瓦片上以 1.6fps 交替叠画（交互式水洼透明度 0.9 / 积水 0.65）——2D 在 `renderWorld2D` 的动态层（火把循环之后）、Three 在 `drawTorches` 末尾绘制，z 略高于地形低于实体。
+- **墙体**：
+  - 可疑裂缝墙 `wall_*_face_s`：倒 U 形细缝 + 崩口，比普通裂纹墙更规整；`contracts.ts` 新增 `SECRET_WALL_DECOR = 21`，`buildChunk` 对 `decor[i] === SECRET_WALL_DECOR` 的墙面格优先使用该变体（G2 隐藏房接入生成）。
+  - 墙角过渡：`buildChunk` 邻接明暗阶段对「四邻均不临空地、仅与空地斜对角相邻」的墙顶格（即 4 个房间外角）朝外两边补亮边、朝内凹角 3×3 压暗、外角点 2×2 受光倒角石。
+  - 拱门门楣 `door_*_arch`（16×16 透明底拱圈 + 楔石 + 短门柱）：`buildChunk` 遍历 `world.dungeon.rooms[].doors`，对 `vertical === false`（左右侧墙、两格竖排）的门洞取上方墙格盖拱圈；上下墙门洞本身 `door_*_v_open` 已是拱形暗门。
+- **新增装饰精灵**（`decorSprites.ts`，全部走 `decor_` 前缀与既有审计豁免）：`decor_barrel`（12×14）、`decor_crate`（12×12）、`decor_statue`（12×16）、`decor_coffin`（14×10）、`decor_broken_weapon`（12×9）、`decor_chandelier`（16×12）、`decor_altar`（14×12）、`decor_idol`（10×13）、`decor_runes`（16×16 透明底叠层）、`decor_puddle_shine`（12×6×2 帧）。`buildChunk` 自动点缀：墙根（上方是墙）新增木箱 `hsh%197`、木桶 `hsh%211`、小神像 `hsh%223`、破损武器 `hsh%229`；墙边（左右是墙）新增棺材 `hsh%241`；开阔地新增石像 `hsh%251`、小祭坛 `hsh%181`；墙面（face）新增符文 `wv===7`；墙顶新增吊灯 `wv===5 && (hsh&3)===0`（约 1/32）。全部为纯视觉、不参与碰撞，不改地牢生成逻辑与存档。
+- **测试**：`tests/sprites.test.ts` 的 `REQUIRED` 扩展到 `floor_*_0..8`、`wall_*_face_s`、`door_*_arch` 与新装饰 key，`expectedSize/expectedFrames` 增加 `decor_puddle_shine`（12×6、2 帧）；新增 `tests/floorVariant.test.ts`（9 变体齐全、256 哈希全覆盖、各主题倾向差异、越界回退）。`tools/e2e/basic.mjs` 在读档对比前先 `stopBot` 并等 500ms 让吸附中的金币结算完，消除暂停 / 背包往返期间机器人又拾取金币导致的偶发金币数不一致。
