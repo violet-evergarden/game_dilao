@@ -58,6 +58,8 @@ export function makePlayer(over: Partial<IPlayer> = {}): IPlayer {
     upgrades: {},
     invuln: 0,
     dodgeTime: 0,
+    jumpHeight: 0,
+    landTime: 0,
     dodgeCooldown: 0,
     dodgeDirX: 0,
     dodgeDirY: 0,

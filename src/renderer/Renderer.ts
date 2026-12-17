@@ -653,19 +653,20 @@ export class Renderer implements IRenderer {
           const up = map.get(tx, ty - 1);
           const left = map.get(tx - 1, ty);
           const right = map.get(tx + 1, ty);
+          // 房间放大 3 倍后按更稀疏的概率摆放（大房间里保持点缀感而不是堆满）
           if (up === TileType.Wall) {
-            if (hsh % 17 === 0) this.drawCenteredTileSprite(g, sprites, 'decor_candles', lx, ly);
-            else if (hsh % 29 === 0) this.drawCenteredTileSprite(g, sprites, 'decor_skulls', lx, ly);
-          } else if ((left === TileType.Wall || right === TileType.Wall) && hsh % 23 === 0) {
+            if (hsh % 97 === 0) this.drawCenteredTileSprite(g, sprites, 'decor_candles', lx, ly);
+            else if (hsh % 131 === 0) this.drawCenteredTileSprite(g, sprites, 'decor_skulls', lx, ly);
+          } else if ((left === TileType.Wall || right === TileType.Wall) && hsh % 107 === 0) {
             this.drawCenteredTileSprite(g, sprites, 'decor_rubble', lx, ly);
-          } else if (hsh % 31 === 0) {
+          } else if (hsh % 149 === 0) {
             this.drawCenteredTileSprite(g, sprites, 'decor_mushrooms', lx, ly);
           }
         } else if (type === TileType.Wall) {
           const below = map.get(tx, ty + 1);
           const face = below !== TileType.Wall && below !== TileType.Void;
           if (!face) continue;
-          const wv = (hsh >> 5) & 15;
+          const wv = (hsh >> 5) & 31;
           if (wv === 1) this.drawTileSpriteAt(g, sprites, 'decor_vines', lx, ly);
           else if (wv === 4) this.drawCenteredTileSprite(g, sprites, 'decor_chain', lx, ly);
         }
@@ -758,8 +759,17 @@ export class Renderer implements IRenderer {
   private drawEntity(world: IWorld, e: IEntity, alpha: number): void {
     const rx = Math.round(e.px + (e.x - e.px) * alpha);
     const ry = Math.round(e.py + (e.y - e.py) * alpha);
-
-    PixelRenderer.shadow(this.ctx, rx, ry + e.hh, e === world.player ? 18 : Math.max(6, e.hw * 2 + 2));
+    const isPlayer = e === world.player;
+    // 跳跃闪避：人物与武器离地 jumpHeight，影子留在地面并随高度缩小、变淡
+    const jump = isPlayer ? world.player.jumpHeight : 0;
+    const jr = Math.min(1, jump / 14);
+    const sw = (isPlayer ? 18 : Math.max(6, e.hw * 2 + 2)) * (1 - 0.3 * jr);
+    if (isPlayer) {
+      PixelRenderer.shadow(this.ctx, rx, ry + e.hh, sw * 1.45, 0.14 * (1 - 0.4 * jr));
+      PixelRenderer.shadow(this.ctx, rx, ry + e.hh, sw, 0.34 * (1 - 0.35 * jr));
+    } else {
+      PixelRenderer.shadow(this.ctx, rx, ry + e.hh, sw);
+    }
 
     if (e.render) {
       e.render(this.ctx, world);
@@ -787,19 +797,19 @@ export class Renderer implements IRenderer {
       flipX = view.flipX;
     }
 
-    // 玩家闪避时在身后留两道残影
+    // 玩家闪避时在身后留两道残影（高度略低于当前腾空高度，形成上跃的轨迹）
     if (e === world.player && world.player.dodgeTime > 0) {
       const dx = world.player.dodgeDirX;
       const dy = world.player.dodgeDirY;
       for (let k = 2; k >= 1; k--) {
-        world.sprites.drawAnim(this.ctx, sheet, e.anim, Math.round(rx - dx * k * 9), Math.round(ry - dy * k * 9 + e.hh), {
+        world.sprites.drawAnim(this.ctx, sheet, e.anim, Math.round(rx - dx * k * 9), Math.round(ry - jump * 0.5 - dy * k * 9 + e.hh), {
           flipX,
           alpha: k === 1 ? 0.35 : 0.18,
         });
       }
     }
 
-    world.sprites.drawAnim(this.ctx, sheet, e.anim, rx, ry + e.hh, {
+    world.sprites.drawAnim(this.ctx, sheet, e.anim, rx, Math.round(ry - jump) + e.hh, {
       flipX,
       alpha: e.alpha,
       flash: e.flash > 0 ? '#ffffff' : undefined,
@@ -811,7 +821,7 @@ export class Renderer implements IRenderer {
     const player = world.player;
     const rx = Math.round(player.px + (player.x - player.px) * alpha);
     const ry = Math.round(player.py + (player.y - player.py) * alpha);
-    const pose = computeWeaponPose(world, rx, ry);
+    const pose = computeWeaponPose(world, rx, ry - (player.jumpHeight || 0));
     if (!pose) return;
     if (pose.behind === frontPass) return;
     const sprites = world.sprites;

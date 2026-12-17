@@ -167,8 +167,8 @@ export const FLOOR_SPAWN: FloorSpawnTable[] = [
       { id: 'skeleton', cost: 2, weight: 3 },
       { id: 'archer', cost: 2, weight: 2 },
     ],
-    budgetMin: 5,
-    budgetMax: 8,
+    budgetMin: 10,
+    budgetMax: 15,
   },
   {
     pool: [
@@ -178,8 +178,8 @@ export const FLOOR_SPAWN: FloorSpawnTable[] = [
       { id: 'ghost', cost: 3, weight: 3 },
       { id: 'guard', cost: 4, weight: 1 },
     ],
-    budgetMin: 8,
-    budgetMax: 11,
+    budgetMin: 16,
+    budgetMax: 22,
   },
   {
     pool: [
@@ -188,8 +188,8 @@ export const FLOOR_SPAWN: FloorSpawnTable[] = [
       { id: 'ghost', cost: 3, weight: 3 },
       { id: 'guard', cost: 4, weight: 2 },
     ],
-    budgetMin: 12,
-    budgetMax: 16,
+    budgetMin: 24,
+    budgetMax: 32,
   },
 ];
 

@@ -131,8 +131,8 @@ describe('FogOfWar', () => {
     for (let ty = 0; ty < d.height; ty++) {
       for (let tx = 0; tx < d.width; tx++) if (fog.isVisible(tx, ty)) visibleCount++;
     }
-    // 可见格应远小于 (2*8.5+1)^2 的完整圆面积（房间外被墙遮挡）
+    // 起点房间放大约 3 倍后，整间房都可见，但房间外被墙遮挡的部分只露出有限范围
     expect(visibleCount).toBeGreaterThan(start.w * start.h);
-    expect(visibleCount).toBeLessThan(300);
+    expect(visibleCount).toBeLessThan(start.w * start.h + 300);
   });
 });

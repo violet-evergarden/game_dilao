@@ -28,6 +28,9 @@ const DODGE_COOLDOWN = 0.8;
 const DODGE_INVULN = 0.35;
 /** 闪避结束时保留的速度比例 */
 const DODGE_END_FACTOR = 0.3;
+/** 跳跃闪避的最大离地高度（像素）与落地余韵时长（秒） */
+const JUMP_HEIGHT = 14;
+const LAND_TIME = 0.12;
 const HIT_INVULN = 0.8;
 const HURT_FLASH = 0.15;
 const ACCEL = 900;
@@ -73,6 +76,10 @@ export class Player extends Entity implements IPlayer {
   upgrades: Record<string, number> = {};
   invuln = 0;
   dodgeTime = 0;
+  /** 跳跃闪避离地高度（像素） */
+  jumpHeight = 0;
+  /** 落地余韵计时（秒） */
+  landTime = 0;
   dodgeCooldown = 0;
   dodgeDirX = 0;
   dodgeDirY = 0;
@@ -141,6 +148,8 @@ export class Player extends Entity implements IPlayer {
     this.chargeTime = 0;
     this.skillCooldown = 0;
     this.viewDir = 'down';
+    this.jumpHeight = 0;
+    this.landTime = 0;
     this.dead = false;
     this.alive = true;
     this.regenAcc = 0;
@@ -198,7 +207,10 @@ export class Player extends Entity implements IPlayer {
       this.dodgeTime = DODGE_DURATION;
       this.dodgeCooldown = DODGE_COOLDOWN;
       this.invuln = Math.max(this.invuln, DODGE_INVULN);
-      this.world.fx.burst('dust', this.x, this.y);
+      this.landTime = 0;
+      // 起跳：脚底扬起尘土与一圈气浪
+      this.world.fx.burst('dust', this.x, this.y + this.hh);
+      this.world.fx.ring(this.x, this.y + this.hh, 8, '#b9b7c4', 0.14);
       this.world.events.emit('player:dodge');
     }
 
@@ -211,7 +223,11 @@ export class Player extends Entity implements IPlayer {
         this.dodgeTime = 0;
         dodgeJustEnded = true;
       }
+      // 腾空弧线：sin 曲线先升后落（起跳 0 → 最高 JUMP_HEIGHT → 落地 0）
+      const progress = Math.min(1, Math.max(0, 1 - this.dodgeTime / DODGE_DURATION));
+      this.jumpHeight = Math.sin(progress * Math.PI) * JUMP_HEIGHT;
     } else {
+      if (this.jumpHeight > 0) this.jumpHeight = 0;
       const targetVx = moveX * this.stats.moveSpeed;
       const targetVy = moveY * this.stats.moveSpeed;
       const rate = moveX === 0 && moveY === 0 ? DECEL : ACCEL;
@@ -222,11 +238,16 @@ export class Player extends Entity implements IPlayer {
     // 4. 碰撞移动
     this.world.collision.move(this, this.vx * dt, this.vy * dt);
 
-    // 闪避结束：速度降到 30%（在本次位移之后生效）
+    // 闪避结束：速度降到 30%（在本次位移之后生效）；落地扬起尘土并进入短暂落地姿态
     if (dodgeJustEnded) {
       this.vx = this.dodgeDirX * DODGE_SPEED * DODGE_END_FACTOR;
       this.vy = this.dodgeDirY * DODGE_SPEED * DODGE_END_FACTOR;
+      this.jumpHeight = 0;
+      this.landTime = LAND_TIME;
+      this.world.fx.burst('dust', this.x, this.y + this.hh);
+      this.world.fx.ring(this.x, this.y + this.hh, 11, '#cfcbd8', 0.18);
     }
+    if (this.landTime > 0) this.landTime = Math.max(0, this.landTime - dt);
 
     // 5. 朝向：移动时人物转向跟随移动方向（正面 / 背面 / 侧面四向精灵）；站定时朝瞄准方向
     if (moveLen > 0.1) {
@@ -342,6 +363,8 @@ export class Player extends Entity implements IPlayer {
       this.vx = 0;
       this.vy = 0;
       this.dodgeTime = 0;
+      this.jumpHeight = 0;
+      this.landTime = 0;
       this.world.anim.play(this.anim, this.sprite, 'death', true);
       this.world.events.emit('player:died');
     }
@@ -373,6 +396,8 @@ export class Player extends Entity implements IPlayer {
     this.vx = 0;
     this.vy = 0;
     this.dodgeTime = 0;
+    this.jumpHeight = 0;
+    this.landTime = 0;
     this.dodgeCooldown = 0;
     this.dodgeDirX = 0;
     this.dodgeDirY = 0;

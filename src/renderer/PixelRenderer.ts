@@ -265,8 +265,8 @@ export class PixelRenderer {
     }
   }
 
-  /** 角色脚下的扁椭圆暗影，中心为 (x, y)，w 为宽度。 */
-  static shadow(ctx: CanvasRenderingContext2D, x: number, y: number, w: number): void {
+  /** 角色脚下的扁椭圆暗影，中心为 (x, y)，w 为宽度，alpha 为不透明度（默认 0.35）。 */
+  static shadow(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, alpha = 0.35): void {
     x = Math.round(x);
     y = Math.round(y);
     w = Math.round(w);
@@ -274,7 +274,7 @@ export class PixelRenderer {
     const rx = w / 2;
     const ry = Math.max(2, Math.round(w / 5));
     const prevAlpha = ctx.globalAlpha;
-    ctx.globalAlpha = prevAlpha * 0.35;
+    ctx.globalAlpha = prevAlpha * alpha;
     ctx.fillStyle = '#000000';
     for (let dy = -ry; dy <= ry; dy++) {
       const t = dy / (ry + 0.5);

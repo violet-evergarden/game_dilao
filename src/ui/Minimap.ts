@@ -16,32 +16,93 @@ import { dim, panel, text } from './UIKit';
 const CELL_W = 7;
 const CELL_H = 6;
 
-const ROOM_COLORS: Record<number, string> = {
-  [RoomType.Start]: Palette.green3,
-  [RoomType.Normal]: '#7a7590',
-  [RoomType.Treasure]: Palette.gold3,
-  [RoomType.Elite]: Palette.red3,
-  [RoomType.Shop]: Palette.blue4,
-  [RoomType.Boss]: Palette.purple4,
+/** 已探索房间的填充色（按类型 / 状态） */
+const FILL = {
+  start: Palette.green3,
+  combat: '#8b86a3',
+  cleared: '#484261',
+  treasure: Palette.gold3,
+  elite: Palette.red3,
+  shop: Palette.blue4,
+  boss: Palette.purple4,
+  event: Palette.teal3,
 };
 
-const ROOM_ICONS: Record<number, string> = {
-  [RoomType.Start]: 'ui_play',
-  [RoomType.Normal]: '',
-  [RoomType.Treasure]: 'ui_gift',
-  [RoomType.Elite]: 'ui_crit',
-  [RoomType.Shop]: 'ui_coin',
-  [RoomType.Boss]: 'ui_skull',
-};
+const INK = '#120f1a';
+const LIGHT_INK = '#c9c5d6';
 
-const LEGEND: [string, string][] = [
-  ['起点', Palette.green3],
-  ['战斗', '#7a7590'],
-  ['宝箱', Palette.gold3],
-  ['精英', Palette.red3],
-  ['商店', Palette.blue4],
-  ['首领', Palette.purple4],
+/** 5×5 像素房间类型标记：每种房间类型一个独一无二的图标（小地图与全屏地图共用） */
+const GLYPHS = {
+  start: ['X....', 'XX...', 'XXX..', 'XX...', 'X....'],
+  combat: ['X...X', '.X.X.', '..X..', '.X.X.', 'X...X'],
+  cleared: ['....X', '...XX', 'X.XX.', 'XXX..', '.X...'],
+  treasure: ['.XXX.', 'XXXXX', 'XXXXX', '.XXX.', '..X..'],
+  elite: ['..X..', 'XXXXX', '.XXX.', 'XXXXX', '..X..'],
+  shop: ['.XXX.', 'X...X', 'X.X.X', 'X...X', '.XXX.'],
+  boss: ['.XXX.', 'XXXXX', 'X.X.X', 'XXXXX', '.X.X.'],
+  event: ['..X..', '.X.X.', 'X...X', '.X.X.', '..X..'],
+  unknown: ['.XXX.', 'X...X', '..XX.', '.....', '..X..'],
+};
+type GlyphName = keyof typeof GLYPHS;
+
+const LEGEND: { kind: GlyphName; name: string; fill: string; ink: string }[] = [
+  { kind: 'start', name: '起点', fill: FILL.start, ink: INK },
+  { kind: 'combat', name: '战斗', fill: FILL.combat, ink: INK },
+  { kind: 'cleared', name: '已清', fill: FILL.cleared, ink: LIGHT_INK },
+  { kind: 'treasure', name: '宝箱', fill: FILL.treasure, ink: INK },
+  { kind: 'elite', name: '精英', fill: FILL.elite, ink: INK },
+  { kind: 'shop', name: '商店', fill: FILL.shop, ink: INK },
+  { kind: 'boss', name: '首领', fill: FILL.boss, ink: INK },
+  { kind: 'event', name: '事件', fill: FILL.event, ink: INK },
 ];
+
+/** 在 Canvas2D 上画一个 5×5 像素图标（scale 倍放大；带 1px 深色投影提高可读性） */
+function drawGlyph(ctx: CanvasRenderingContext2D, gx: number, gy: number, kind: GlyphName, color: string, scale = 1): void {
+  const rows = GLYPHS[kind];
+  if (scale > 1) {
+    ctx.fillStyle = '#06050a';
+    for (let r = 0; r < 5; r++) {
+      for (let c = 0; c < 5; c++) {
+        if (rows[r][c] === 'X') ctx.fillRect(gx + c * scale + 1, gy + r * scale + 1, scale, scale);
+      }
+    }
+  }
+  ctx.fillStyle = color;
+  for (let r = 0; r < 5; r++) {
+    for (let c = 0; c < 5; c++) {
+      if (rows[r][c] === 'X') ctx.fillRect(gx + c * scale, gy + r * scale, scale, scale);
+    }
+  }
+}
+
+interface RoomMark {
+  kind: GlyphName;
+  fill: string;
+  ink: string;
+}
+
+/** 已探索房间的类型标记（事件房优先于普通房间；普通/精英按是否已清理区分图标与底色） */
+function markOf(room: IRoom, eventRoomId: number): RoomMark {
+  if (room.id === eventRoomId) return { kind: 'event', fill: FILL.event, ink: INK };
+  switch (room.type) {
+    case RoomType.Start:
+      return { kind: 'start', fill: FILL.start, ink: INK };
+    case RoomType.Treasure:
+      return { kind: 'treasure', fill: FILL.treasure, ink: INK };
+    case RoomType.Elite:
+      return room.cleared
+        ? { kind: 'elite', fill: '#7e2a3a', ink: LIGHT_INK }
+        : { kind: 'elite', fill: FILL.elite, ink: INK };
+    case RoomType.Shop:
+      return { kind: 'shop', fill: FILL.shop, ink: INK };
+    case RoomType.Boss:
+      return room.cleared
+        ? { kind: 'boss', fill: '#5b3d8c', ink: LIGHT_INK }
+        : { kind: 'boss', fill: FILL.boss, ink: INK };
+    default:
+      return room.cleared ? { kind: 'cleared', fill: FILL.cleared, ink: LIGHT_INK } : { kind: 'combat', fill: FILL.combat, ink: INK };
+  }
+}
 
 export class Minimap {
   private dungeon: IDungeon | null = null;
@@ -85,7 +146,19 @@ export class Minimap {
     panel(ctx, x, y, w, h, { fill: '#0b0912', border: THEME.border, shadow: false, corners: false });
     const ox = x + Math.floor((w - this.cols * CELL_W) / 2) - this.minSlotX * CELL_W;
     const oy = y + Math.floor((h - this.rows * CELL_H) / 2) - this.minSlotY * CELL_H;
-    this.drawRooms(ctx, ox, oy, CELL_W, CELL_H, false);
+    this.drawRooms(ctx, ox, oy, CELL_W, CELL_H, false, this.eventRoomId());
+  }
+
+  /** 事件房是普通房间里放了神龛的那一间：从神龛位置反查房间 id（没有则为 -1） */
+  private eventRoomId(): number {
+    const list = this.world.interactables;
+    for (let i = 0; i < list.length; i++) {
+      const it = list[i] as unknown as { used?: boolean; kind?: string; x: number; y: number };
+      if (typeof it.kind !== 'string' || typeof it.used !== 'boolean') continue;
+      const r = this.world.roomAt(it.x, it.y);
+      if (r) return r.id;
+    }
+    return -1;
   }
 
   /** 全屏地图（Tab） */
@@ -110,23 +183,24 @@ export class Minimap {
     const ch = Math.min(22, Math.floor((h - 76) / this.rows));
     const ox = x + Math.floor((w - this.cols * cw) / 2) - this.minSlotX * cw;
     const oy = y + 38 + Math.floor((h - 76 - this.rows * ch) / 2) - this.minSlotY * ch;
-    this.drawRooms(ctx, ox, oy, cw, ch, true);
+    this.drawRooms(ctx, ox, oy, cw, ch, true, this.eventRoomId());
 
-    // 图例（居中排成一行）
+    // 图例（类型标记 + 名称，居中排成一行：8 项 × 39px = 312px，面板内宽 352px）
     let total = 0;
-    for (const [name] of LEGEND) total += 8 + name.length * 12 + 10;
-    let lx = x + Math.floor((w - total + 10) / 2);
+    for (const item of LEGEND) total += 9 + item.name.length * 12 + 6;
+    let lx = x + Math.floor((w - total) / 2);
     const ly = y + h - 22;
     PixelRenderer.fillRect(ctx, x + 14, ly - 6, w - 28, 1, '#2a2436');
-    for (const [name, color] of LEGEND) {
-      PixelRenderer.fillRect(ctx, lx, ly + 3, 7, 7, '#06050a');
-      PixelRenderer.fillRect(ctx, lx + 1, ly + 4, 5, 5, color);
-      text(ctx, name, lx + 10, ly, { color: THEME.textDim });
-      lx += 8 + name.length * 12 + 10;
+    for (const item of LEGEND) {
+      PixelRenderer.fillRect(ctx, lx, ly + 2, 9, 9, '#06050a');
+      PixelRenderer.fillRect(ctx, lx + 1, ly + 3, 7, 7, item.fill);
+      drawGlyph(ctx, lx + 2, ly + 4, item.kind, item.ink, 1);
+      text(ctx, item.name, lx + 11, ly, { color: THEME.textDim });
+      lx += 9 + item.name.length * 12 + 6;
     }
   }
 
-  private drawRooms(ctx: CanvasRenderingContext2D, ox: number, oy: number, cw: number, ch: number, detail: boolean): void {
+  private drawRooms(ctx: CanvasRenderingContext2D, ox: number, oy: number, cw: number, ch: number, detail: boolean, eventRoomId: number): void {
     const d = this.dungeon;
     if (!d) return;
     const cur = this.world.currentRoom;
@@ -158,11 +232,10 @@ export class Minimap {
       const rx = ox + room.slotX * cw;
       const ry = oy + room.slotY * ch;
       if (room.visited) {
-        // 深色描边 + 类型色底 + 顶部高光
+        // 深色描边 + 类型底色 + 顶部高光 + 房间类型图标（小地图 / 全屏地图都画）
+        const mark = markOf(room, eventRoomId);
         PixelRenderer.fillRect(ctx, rx - 1, ry - 1, rw + 2, rh + 2, '#06050a');
-        let color = ROOM_COLORS[room.type];
-        if (room.type === RoomType.Normal && room.cleared) color = '#463f57';
-        PixelRenderer.fillRect(ctx, rx, ry, rw, rh, color);
+        PixelRenderer.fillRect(ctx, rx, ry, rw, rh, mark.fill);
         if (detail && rh >= 12) {
           PixelRenderer.fillRect(ctx, rx + 1, ry + 1, rw - 2, 1, 'rgba(255,255,255,0.28)');
           PixelRenderer.fillRect(ctx, rx + 1, ry + rh - 2, rw - 2, 1, 'rgba(0,0,0,0.30)');
@@ -170,19 +243,22 @@ export class Minimap {
         if (room === cur) {
           PixelRenderer.rect(ctx, rx - 2, ry - 2, rw + 4, rh + 4, pulse ? THEME.borderFocus : THEME.borderBright);
         }
-        const icon = ROOM_ICONS[room.type];
-        if (detail && icon) {
-          this.world.sprites.draw(ctx, icon, rx + (rw >> 1), ry + (rh >> 1), { scale: 1 });
-        } else if (!detail && !icon) {
-          PixelRenderer.fillRect(ctx, rx + (rw >> 1), ry + (rh >> 1), 1, 1, '#1c1724');
+        if (detail) {
+          const gs = 2;
+          drawGlyph(ctx, rx + ((rw - gs * 5) >> 1), ry + ((rh - gs * 5) >> 1), mark.kind, mark.ink, gs);
+        } else {
+          drawGlyph(ctx, rx + Math.max(0, (rw - 5) >> 1), ry + Math.max(0, (rh - 5) >> 1), mark.kind, mark.ink, 1);
         }
       } else if (this.nextToVisited(room)) {
-        // 没去过但与已探索房间相邻：暗格 + 虚线感边框，提示"那边还有房间"
+        // 没去过但与已探索房间相邻：暗格 + 轮廓 + 问号，提示"那边还有房间"
         PixelRenderer.fillRect(ctx, rx - 1, ry - 1, rw + 2, rh + 2, '#06050a');
-        PixelRenderer.fillRect(ctx, rx, ry, rw, rh, '#181420');
-        PixelRenderer.rect(ctx, rx, ry, rw, rh, '#4a4558');
+        PixelRenderer.fillRect(ctx, rx, ry, rw, rh, '#1a1624');
+        PixelRenderer.rect(ctx, rx, ry, rw, rh, '#4f4a62');
         if (detail) {
-          PixelRenderer.fillRect(ctx, rx + (rw >> 1) - 1, ry + (rh >> 1) - 1, 3, 3, '#4a4558');
+          const gs = 2;
+          drawGlyph(ctx, rx + ((rw - gs * 5) >> 1), ry + ((rh - gs * 5) >> 1), 'unknown', '#5c5670', gs);
+        } else {
+          drawGlyph(ctx, rx + Math.max(0, (rw - 5) >> 1), ry + Math.max(0, (rh - 5) >> 1), 'unknown', '#5c5670', 1);
         }
       }
     }

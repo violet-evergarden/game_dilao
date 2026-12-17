@@ -89,7 +89,7 @@ function finish(p: Pen): string[] {
 // 腿部（直接在 32 像素空间绘制：腿宽 4px，靴子底部 3 行，脚尖朝右 / 朝外）
 // ============================================================
 
-/** 侧面的一条腿：从 top 到 bottom（24 空间坐标），dark = 远侧腿（更暗），lightBoot = 近侧亮靴 */
+/** 侧面的一条腿：从 top 到 bottom（24 空间坐标），dark = 远侧腿（更暗），lightBoot = 近侧亮靴。左上受光、右下压暗。 */
 function legSide(g: PixelGrid, x: number, top: number, bottom: number, dark: boolean, lightBoot: boolean): void {
   const x0 = Math.round(x * K);
   const x1 = Math.round((x + 3) * K) - 1;
@@ -97,15 +97,23 @@ function legSide(g: PixelGrid, x: number, top: number, bottom: number, dark: boo
   const y1 = Math.round(bottom * K);
   if (y1 < y0) return;
   const bootTop = Math.max(y0, y1 - 2);
-  // 裤腿
+  // 裤腿：左列受光，右列压暗
   for (let yy = y0; yy < bootTop; yy++) {
-    for (let xx = x0; xx <= x1; xx++) g.set(xx, yy, dark ? 'o' : 'O');
-    if (!dark) g.set(x1, yy, 'p');
+    g.set(x0, yy, dark ? 'o' : 'p');
+    for (let xx = x0 + 1; xx < x1; xx++) g.set(xx, yy, dark ? 'o' : 'O');
+    g.set(x1, yy, dark ? 'o' : 'o');
   }
   // 靴子
   for (let yy = bootTop; yy <= y1; yy++) {
-    for (let xx = x0; xx <= x1; xx++) g.set(xx, yy, 'O');
-    g.set(x0 + 1, yy, lightBoot ? 'P' : 'p');
+    for (let xx = x0; xx < x1; xx++) g.set(xx, yy, 'O');
+    g.set(x1, yy, 'o');
+  }
+  if (lightBoot) {
+    g.set(x0, bootTop, 'p');
+    g.set(x0 + 1, bootTop, 'P');
+    g.set(x0 + 1, bootTop + 1, 'p');
+  } else {
+    g.set(x0 + 1, bootTop, 'p');
   }
   // 脚尖朝右（伸出 2px）
   for (let yy = bootTop; yy <= y1; yy++) g.set(x1 + 1, yy, lightBoot ? 'p' : 'O');
@@ -113,12 +121,12 @@ function legSide(g: PixelGrid, x: number, top: number, bottom: number, dark: boo
   g.set(x1 + 2, y1 - 1, 'O');
   // 靴底暗线
   for (let xx = x0; xx <= x1 + 2; xx++) {
-    if (g.get(xx, y1) !== '.') g.set(xx, y1, dark ? 'o' : 'p');
+    if (g.get(xx, y1) !== '.') g.set(xx, y1, 'o');
   }
-  g.set(x0 + 1, y1, 'o');
+  g.set(x0 + 1, y1, lightBoot ? 'p' : 'o');
 }
 
-/** 正面 / 背面的一条腿：lift 越高脚抬得越高（bottom 越小） */
+/** 正面 / 背面的一条腿：lift 越高脚抬得越高（bottom 越小）；正面左列受光、右列压暗，背面整体更暗。 */
 function legFront(g: PixelGrid, x: number, top: number, bottom: number, back: boolean): void {
   const x0 = Math.round(x * K);
   const x1 = Math.round((x + 3) * K) - 1;
@@ -128,20 +136,25 @@ function legFront(g: PixelGrid, x: number, top: number, bottom: number, back: bo
   const bootTop = Math.max(y0, y1 - 2);
   const mid = x0 + ((x1 - x0) >> 1);
   for (let yy = y0; yy < bootTop; yy++) {
-    g.set(x0, yy, back ? 'o' : 'O');
-    for (let xx = x0 + 1; xx < x1; xx++) g.set(xx, yy, back ? 'O' : 'O');
-    g.set(x1, yy, back ? 'o' : 'p');
-    if (!back) g.set(x0, yy, 'o');
+    g.set(x0, yy, back ? 'o' : 'p');
+    for (let xx = x0 + 1; xx < x1; xx++) g.set(xx, yy, 'O');
+    g.set(x1, yy, back ? 'o' : 'o');
   }
   for (let yy = bootTop; yy <= y1; yy++) {
     g.set(x0, yy, 'O');
+    for (let xx = x0 + 1; xx < x1; xx++) g.set(xx, yy, 'O');
     g.set(x1, yy, 'O');
     g.set(mid, yy, back ? 'O' : 'p');
     if (mid + 1 <= x1) g.set(mid + 1, yy, back ? 'O' : 'p');
   }
+  // 靴面高光（顶部一行偏左）
+  if (!back) {
+    g.set(x0 + 1, bootTop, 'P');
+    g.set(x0 + 1, bootTop + 1, 'p');
+  }
   // 靴底
   for (let xx = x0; xx <= x1; xx++) g.set(xx, y1, 'o');
-  g.set(mid, y1, back ? 'o' : 'p');
+  g.set(x0 + 1, y1, back ? 'o' : 'p');
   // 向外微微张开的脚尖
   if (!back) {
     const outer = x < 12 ? x0 - 1 : x1 + 1;
@@ -161,8 +174,11 @@ function upperSide(g: Pen, dy: number, arm: ArmPose, scarfPhase: number): void {
   // 兜帽
   g.ellipse(10.9, 6.4 + dy, 4.9, 4.2, 't');
   g.ellipse(10.7, 6.1 + dy, 4.3, 3.7, 'T');
+  // 兜帽右下暗部（背光面）
+  g.ellipse(13.4, 8.2 + dy, 2.3, 2.0, 't');
   g.ellipse(10.0, 5.2 + dy, 2.8, 2.1, 'u');
-  g.ellipse(9.5, 4.5 + dy, 1.3, 0.9, 'U');
+  g.ellipse(9.3, 4.4 + dy, 1.6, 1.0, 'U');
+  g.set(8.3, 5.6 + dy, 'U');
   // 兜帽下沿的暗部
   g.ellipse(9.0, 9.6 + dy, 3.2, 0.9, 't');
   // 脸（右侧）
@@ -179,23 +195,30 @@ function upperSide(g: Pen, dy: number, arm: ArmPose, scarfPhase: number): void {
   g.set(16, 7 + dy, 't');
   g.set(16, 8 + dy, 't');
   g.set(15, 9 + dy, 't');
-  // 围巾
+  // 围巾：上缘高光、下缘暗部
   g.rect(7, 11 + dy, 8, 2, 'G');
-  g.hline(8, 13, 11 + dy, 'h');
+  g.hline(8, 13, 11 + dy, 'H');
+  g.hline(9, 13, 12 + dy, 'g');
   // 飘带（身后随步态轻摆）
   const sw = scarfPhase % 2;
   g.hline(4, 6, 12 + dy + sw, 'h');
   g.hline(2, 4, 13 + dy + sw, 'G');
   g.set(1, 14 + dy + sw, 'g');
-  // 皮甲躯干
+  // 皮甲躯干：上缘受光、右侧与底部压暗，形成体积感
   g.ellipse(10.8, 14.4 + dy, 4.7, 3.1, 'O');
-  g.ellipse(8.5, 14.7 + dy, 1.4, 2.6, 'o');
-  g.ellipse(10.3, 13.2 + dy, 2.5, 0.9, 'p');
+  g.ellipse(13.5, 14.9 + dy, 1.8, 2.6, 'o');
+  g.ellipse(10.8, 16.3 + dy, 4.0, 0.9, 'o');
+  g.ellipse(8.5, 14.4 + dy, 1.3, 2.5, 'o');
+  g.ellipse(10.2, 13.2 + dy, 2.6, 0.9, 'p');
+  g.ellipse(9.6, 12.9 + dy, 1.6, 0.5, 'P');
+  g.ellipse(8.2, 12.7 + dy, 1.4, 0.7, 'p'); // 肩甲受光
   // 斜挎皮带
   g.line(12, 12 + dy, 9, 15 + dy, 'o');
-  // 腰带 + 金扣
+  // 腰带 + 金扣（左侧受光）
   g.rect(7, 16 + dy, 9, 1, 'o');
+  g.hline(7, 9, 16 + dy, 'O');
   g.rect(11, 16 + dy, 2, 1, 'F');
+  g.set(11, 16 + dy, 'J');
   g.set(12, 16 + dy, 'K');
   // 手臂（放大后加粗到 2px）
   if (arm === 'strike') {
@@ -231,18 +254,21 @@ function upperFront(g: Pen, dy: number, arm: ArmPose, scarfPhase: number, back: 
     g.set(12, 11 + dy, 't');
     // 围巾（后颈打结，两条飘带垂下轻摆）
     g.rect(7, 11 + dy, 9, 2, 'G');
-    g.hline(8, 14, 11 + dy, 'h');
+    g.hline(8, 14, 11 + dy, 'H');
+    g.hline(9, 14, 12 + dy, 'g');
     const sw = scarfPhase % 2;
     g.rect(9 + sw, 12 + dy, 2, 3, 'G');
     g.set(9 + sw, 15 + dy, 'h');
     g.rect(13 - sw, 12 + dy, 2, 2, 'g');
     g.set(13 - sw, 14 + dy, 'G');
   } else {
-    // 兜帽
+    // 兜帽：左上受光、右下压暗
     g.ellipse(11.5, 6.2 + dy, 4.9, 4.2, 't');
     g.ellipse(11.4, 5.9 + dy, 4.3, 3.7, 'T');
+    g.ellipse(14.1, 8.6 + dy, 1.7, 1.9, 't');
     g.ellipse(10.5, 5.0 + dy, 2.8, 2.1, 'u');
-    g.ellipse(9.9, 4.3 + dy, 1.3, 0.9, 'U');
+    g.ellipse(9.8, 4.4 + dy, 1.6, 1.0, 'U');
+    g.set(8.8, 5.8 + dy, 'U');
     // 兜帽两侧护耳
     g.rect(6, 8 + dy, 2, 3, 'T');
     g.rect(16, 8 + dy, 2, 3, 'T');
@@ -255,16 +281,21 @@ function upperFront(g: Pen, dy: number, arm: ArmPose, scarfPhase: number, back: 
     // 眼睛
     g.rect(9, 7 + dy, 1, 2, '1');
     g.rect(13, 7 + dy, 1, 2, '1');
-    // 围巾
+    // 围巾：上缘高光、下缘暗部
     g.rect(7, 11 + dy, 9, 2, 'G');
-    g.hline(8, 14, 11 + dy, 'h');
+    g.hline(8, 14, 11 + dy, 'H');
+    g.hline(9, 14, 12 + dy, 'g');
     // 垂在左肩前的围巾尾
     g.rect(14, 12 + dy, 2, 2, 'g');
     g.set(15, 14 + dy, 'h');
   }
-  // 皮甲躯干
+  // 皮甲躯干：上缘高光、两侧与底部压暗
   g.ellipse(11.5, 14.3 + dy, 4.8, 3.2, 'O');
-  g.ellipse(11.5, 13.1 + dy, 2.8, 0.9, 'p');
+  g.ellipse(14.4, 14.8 + dy, 1.7, 2.5, 'o');
+  g.ellipse(8.6, 14.8 + dy, 1.5, 2.5, 'o');
+  g.ellipse(11.5, 16.2 + dy, 4.0, 0.9, 'o');
+  g.ellipse(11.0, 13.1 + dy, 2.7, 0.9, 'p');
+  g.ellipse(10.4, 12.8 + dy, 1.6, 0.5, 'P');
   if (back) {
     // 背面：两条背带 + 腰包
     g.vline(9, 12 + dy, 16 + dy, 'o');
@@ -277,7 +308,9 @@ function upperFront(g: Pen, dy: number, arm: ArmPose, scarfPhase: number, back: 
   }
   // 腰带 + 金扣
   g.rect(7, 16 + dy, 9, 1, 'o');
+  g.hline(7, 9, 16 + dy, 'O');
   g.rect(11, 16 + dy, 2, 1, 'F');
+  g.set(11, 16 + dy, 'J');
   g.set(12, 16 + dy, 'K');
   // 手臂
   if (arm === 'strike') {
@@ -404,23 +437,51 @@ const DEATH_REMAINS = ((): string[] => {
   return finish(p);
 })();
 
+/** 跳跃闪避：腾空跃起的姿态——围巾被气流扬起，双臂张开保持平衡，双腿蜷起、靴子离地 */
 const DODGE = ((): string[] => {
   const p = new Pen();
-  // 翻滚：团成球，兜帽朝右露一只眼
-  p.ellipse(11.5, 13.5, 6.2, 5.4, 't');
-  p.ellipse(11.2, 13.2, 5.6, 4.8, 'T');
-  p.ellipse(9.4, 11.2, 3.0, 2.2, 'u');
-  p.ellipse(8.6, 10.4, 1.4, 1.0, 'U');
-  p.ellipse(13.6, 12.6, 2.8, 2.8, 'n');
-  p.rect(14, 11, 2, 2, '1');
-  p.ellipse(9.0, 15.6, 2.2, 1.8, 'o');
-  // 围巾缠在球身
-  for (let x = 5; x <= 18; x++) {
-    const t = (x - 11.5) / 6.4;
-    const y = Math.round(15.5 - t * t * 1.2);
-    p.set(x, y, 'G');
-    p.set(x, y + 1, x % 2 === 0 ? 'h' : 'G');
-  }
+  const g = p;
+  // 兜帽与脸（正面，稍向前倾）
+  g.ellipse(11.5, 6.0, 4.9, 4.2, 't');
+  g.ellipse(11.4, 5.7, 4.3, 3.7, 'T');
+  g.ellipse(14.1, 8.4, 1.7, 1.9, 't');
+  g.ellipse(10.5, 4.8, 2.8, 2.1, 'u');
+  g.ellipse(9.8, 4.2, 1.6, 1.0, 'U');
+  // 脸
+  g.ellipse(11.5, 8.2, 2.9, 2.7, 'n');
+  g.ellipse(11.5, 6.6, 2.4, 0.9, 'm');
+  g.rect(10, 10, 3, 1, 'M');
+  g.rect(9, 7, 1, 2, '1');
+  g.rect(13, 7, 1, 2, '1');
+  // 围巾：向斜上方被气流扬起
+  g.rect(7, 11, 9, 2, 'G');
+  g.hline(8, 14, 11, 'H');
+  g.hline(9, 14, 12, 'g');
+  g.line(6, 12, 3, 9, 'h', 2);
+  g.line(4, 10, 2, 7, 'G', 2);
+  // 躯干
+  g.ellipse(11.5, 14.8, 4.8, 3.1, 'O');
+  g.ellipse(14.4, 15.2, 1.7, 2.4, 'o');
+  g.ellipse(8.6, 15.2, 1.5, 2.4, 'o');
+  g.ellipse(11.5, 16.6, 4.0, 0.9, 'o');
+  g.ellipse(11.0, 13.6, 2.7, 0.9, 'p');
+  g.ellipse(10.4, 13.3, 1.6, 0.5, 'P');
+  g.rect(7, 16, 9, 1, 'o');
+  g.rect(11, 16, 2, 1, 'F');
+  g.set(12, 16, 'K');
+  // 双臂张开保持平衡（左臂向后，右臂向前）
+  g.line(16, 13, 19, 11, 'O', 2);
+  g.line(16, 14, 19, 12, 'p', 2);
+  g.rect(19, 10, 2, 2, 'n');
+  g.line(7, 13, 4, 14, 'o', 2);
+  g.rect(2, 13, 2, 2, 'n');
+  // 蜷起的双腿：膝盖朝前，靴子离地收起
+  g.ellipse(9.2, 18.3, 2.5, 1.5, 'O');
+  g.rect(7, 19, 4, 2, 'O');
+  g.set(8, 20, 'P');
+  g.ellipse(14.2, 18.5, 2.4, 1.5, 'o');
+  g.rect(14, 19, 4, 2, 'O');
+  g.set(15, 20, 'p');
   return finish(p);
 })();
 

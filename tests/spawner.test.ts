@@ -57,7 +57,7 @@ describe('planRoom', () => {
           expect(entry).toBeDefined();
           spent += entry!.cost;
           counts[item.defId] = (counts[item.defId] ?? 0) + 1;
-          expect(counts[item.defId]).toBeLessThanOrEqual(4);
+          expect(counts[item.defId]).toBeLessThanOrEqual(6);
         }
         expect(spent).toBeLessThanOrEqual(budget);
       }
@@ -83,7 +83,7 @@ describe('planRoom', () => {
           const entry = table.pool.find((p) => p.id === item.defId)!;
           cost += entry.cost;
           counts[item.defId] = (counts[item.defId] ?? 0) + 1;
-          expect(counts[item.defId]).toBeLessThanOrEqual(4);
+          expect(counts[item.defId]).toBeLessThanOrEqual(6);
         }
         expect(cost).toBeLessThanOrEqual(Math.floor(budget / 2));
       }

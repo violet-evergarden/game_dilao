@@ -634,3 +634,25 @@ menu ──新游戏/继续──▶ playing ◀──▶ paused
   - 同一遍计算顺带收集 `GlowLight[]`（屏幕逻辑坐标）：暖色火把、玩家（蓄力时青色）、传送门紫光、神龛、火焰弹 / 奥术弹、FX 圆环颜色。Three 层用加法混合精灵池（`glowTex` 径向渐变 + `AdditiveBlending`，`renderOrder = 12`、`z = 320`，画在光照覆盖层之上）；2D 回退用 `lighter` 合成模式的径向渐变（`drawGlows2D`）。
   - `IFxSystem` 新增可选 `forEachLight?(cb)`。
 - **测试**：新增 `tests/weaponView.test.ts`（姿势/前后层/双手副手/蓄力后收/挥砍前探 5 项）；`tests/sprites.test.ts` 更新玩家尺寸 32×32、`wpnw_` 24×24 与 `weaponSprites` 前缀；`tools/e2e/helpers.mjs` 新增 `waitFor` 轮询助手，`basic` 用例的暂停/设置/背包状态切换改为等待条件满足（保留全部断言，避免无头软件渲染帧率波动导致的偶发超时）。
+
+### 17.6 三倍房间 / 地图房间类型徽记 / 主角立体光影 / 跳跃闪避（2026-12 第四批）
+
+- **房间放大 3 倍（`dungeon/DungeonGenerator.ts`）**：
+  - `MAP_W = 384, MAP_H = 300`，槽位 `SLOT_W = 54, SLOT_H = 42`（7×7 槽位，边距 3，中心槽位 3）；新增常量 `ROOM_SCALE = 3`。
+  - `assignGeometry`：起点 `9×7 → 27×21`、Boss `15×11 → 45×33`、商店 `11×7 → 33×21`、宝箱 `9×7 → 27×21`、普通房 `rng.int(9,15)×rng.int(7,11)` 各乘 3；兜底 8 房链 `widths = [27×7, 33, 45]`、`heights = 21×7`（末间 33）。
+  - `RoomLayouts.ts` 模板全部按房间面积缩放：`buildBlocks` 对数上限 `clamp(floor(w·h/180), 1, 8)`（不足 8 退回旧布局）、`buildRing` 椭圆半轴 `clamp(round(0.1w),1,5) / clamp(round(0.1h),1,4)` 且周长需 ≤ 上限、`buildPits` 上限 `clamp(floor(w·h/240), 1, 5)`、`buildCorners` 臂长在 `w≥24 && h≥18 && cap≥20` 时为 3、`buildLanes` 行偏移按 `h` 比例（`h≥18` 用 25% / 75%）且分段长 `clamp(floor(0.2w), 2, 8)`。
+  - 刷怪同步：`data/enemies.ts` 的 `FLOOR_SPAWN` 预算提升到 1 层 10–15 / 2 层 16–22 / 3 层 24–32；`EnemySpawner.MAX_SAME_KIND` 4 → 6。
+  - 装饰密度：`decorate()` 房间地面装饰概率 0.09 → 0.035（镜像成对）、走廊 0.09 → 0.07；`Renderer.buildChunk` 自动点缀的哈希阈值放宽（蜡烛 1/97、骷髅 1/131、墙边碎石 1/107、蘑菇 1/149、藤蔓与铁链各 1/32），避免 9 倍面积下显得杂乱。
+  - 纹章随尺寸缩放（`renderer/roomDecor.ts`）：`bossCircle` 环宽 `max(2, round(r/44))`、刻度与魔眼按半径比例；`shopRug` 宽 `min(w−56, 208)` 高 `min(h−90, 60)`；`paintRoomMotifs` 半径改为 `clamp((minSide−48)·0.36, 10, 132)`（Boss）、`clamp(minSide·0.15, 12, 56)`（宝箱 / 精英）、`clamp(minSide·0.17, 14, 60)`（起点）。
+  - 测试同步：`tests/dungeon.test.ts` 宽高 384×300；`tests/spawner.test.ts` 同屏同种上限 6；`tests/fog.test.ts` 可见瓦片上界 `start.w·start.h + 300`；`tests/player.test.ts` `TestEnv` 增加 `fx`。
+- **地图房间类型徽记（`ui/Minimap.ts`）**：
+  - 5×5 像素字形表 `GLYPHS`：起点（▶ 实心三角）、战斗（✕）、已清（✓）、宝箱（实心菱形）、精英（八角星爆）、商店（圆环钱币）、首领（骷髅）、事件（空心菱形）、未知（?）。每个类型有 `FILL` 底色与 `INK` 墨色（`LEGEND` 8 项）。
+  - `markOf(room, eventRoomId)`：`eventRoomId()` 扫描 `world.interactables` 中带字符串 `kind` 与布尔 `used` 的对象（EventShrine）反查所在房间；该类房间优先显示事件徽记；已清的精英 / Boss 用暗化底色 + 亮墨色，未清的普通战斗房显示 `combat` 或 `cleared`。
+  - `drawRooms`：已探索房间画底色 + 居中徽记（小地图 scale 1、全屏地图 scale 2，scale>1 时带 1px 深色投影）；已探索房间的相邻未探索格画暗底 `#1a1624` + 边框 `#4f4a62` + `unknown` 问号。`renderFull` 底部紧凑图例（每项 = 徽记 + 名称，共 8 项宽 312px 适配 380px 面板）。
+- **主角立体光影（`renderer/sprites/playerSprites.ts`）**：
+  - 腿部 `legSide / legFront`：左列受光色 `p`、右列背光 `o`，靴口高光 `P/p`、鞋底 `o`；上装 `upperSide / upperFront`：兜帽右侧椭圆阴影、兜帽受光高光 `U`、围巾上沿高光 `H` 与下沿阴影 `g`、躯干右下阴影椭圆 + 胸口高光 `P` + 肩部高光、腰带左侧受光 `O` 与带扣高光 `J/K`。
+  - `DODGE` 帧重画为腾空跃姿：双腿收起、双臂张开、围巾向左上方飘起；帧表尺寸与数量不变（仍 32×32、17 帧）。
+- **跳跃闪避**：
+  - `contracts.ts` 的 `IPlayer` 新增 `jumpHeight: number; landTime: number;`；`entities/Player.ts` 常量 `JUMP_HEIGHT = 14`、`LAND_TIME = 0.12`。闪避期间 `progress = 1 − dodgeTime / DODGE_DURATION`，`jumpHeight = sin(progress·π)·14`；起跳瞬间 `landTime = 0` 并 `fx.burst('dust', x, y+hh)` + `fx.ring(x, y+hh, 8, '#b9b7c4', 0.14)`；闪避结束归零 `jumpHeight`、置 `landTime = 0.12` 并迸发落地尘土 + 更大圆环（半径 11、时长 0.18）；`landTime` 每帧递减，`reset / resetProgress / 死亡` 归零。
+  - 渲染（2D `Renderer.drawEntity` 与 Three `ThreeWorld.drawEntity` 同逻辑）：玩家影子拆成两层——外圈淡影 `sw·1.45`（alpha `0.14·(1−0.4jr)`）与内圈实影 `sw`（alpha `0.34·(1−0.35jr)`，`sw = 18·(1−0.3jr)`，`jr = min(1, jump/14)`），跳得越高影子越小越淡；人物精灵与武器整体上移 `jumpHeight`（武器姿态用 `ry − jumpHeight` 计算肩部与握柄）；闪避残影的基准 y 抬升 `jump·0.5`（`ry − jump*0.5 − dy*k*9 + hh`），随跳跃拉出弧线。`PixelRenderer.shadow` 增加可选 `alpha` 参数。
+  - 测试：`tests/player.test.ts` 新增「跳跃闪避：离地高度按弧线先升后落，落地归零并有余韵与落地尘土」。

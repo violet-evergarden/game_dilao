@@ -13,14 +13,17 @@ import { Room, Door, ROOM_TYPE } from './Room';
 import { Corridor } from './Corridor';
 import { applyLayout } from './RoomLayouts';
 
-const MAP_W = 188;
-const MAP_H = 160;
-const SLOT_W = 26;
-const SLOT_H = 22;
+// 房间尺寸整体放大到原来的 3 倍（线性），槽位与地图同步放大
+const MAP_W = 384;
+const MAP_H = 300;
+const SLOT_W = 54;
+const SLOT_H = 42;
 const SLOT_COLS = 7;
 const SLOT_ROWS = 7;
 const SLOT_MARGIN = 3;
 const SLOT_CENTER = 3;
+/** 房间放大倍数（相对原始 9~15 × 7~11 格的设计） */
+const ROOM_SCALE = 3;
 const DEFAULT_MAX_ATTEMPTS = 50;
 const TORCH_DECOR = 20;
 const DIRS: readonly (readonly [number, number])[] = [
@@ -234,24 +237,24 @@ function assignGeometry(nodes: GrowthNode[], rng: IRng, attemptSeed: number): vo
     let h: number;
     switch (nd.type) {
       case ROOM_TYPE.Start:
-        w = 9;
-        h = 7;
+        w = 9 * ROOM_SCALE;
+        h = 7 * ROOM_SCALE;
         break;
       case ROOM_TYPE.Boss:
-        w = 15;
-        h = 11;
+        w = 15 * ROOM_SCALE;
+        h = 11 * ROOM_SCALE;
         break;
       case ROOM_TYPE.Shop:
-        w = 11;
-        h = 7;
+        w = 11 * ROOM_SCALE;
+        h = 7 * ROOM_SCALE;
         break;
       case ROOM_TYPE.Treasure:
-        w = 9;
-        h = 7;
+        w = 9 * ROOM_SCALE;
+        h = 7 * ROOM_SCALE;
         break;
       default:
-        w = rng.int(9, 15);
-        h = rng.int(7, 11);
+        w = rng.int(9, 15) * ROOM_SCALE;
+        h = rng.int(7, 11) * ROOM_SCALE;
         break;
     }
     const slotLeft = SLOT_MARGIN + nd.slotX * SLOT_W;
@@ -555,7 +558,7 @@ function decorate(map: TileMap, rooms: Room[], corridors: Corridor[], seed: numb
     }
   }
 
-  // 房间地面：9% 概率，左右镜像
+  // 房间地面：3.5% 概率，左右镜像（房间放大约 3 倍后相应降低密度，避免地面过于杂乱）
   for (const room of rooms) {
     const half = Math.ceil(room.w / 2);
     for (let lx = 0; lx < half; lx++) {
@@ -565,7 +568,7 @@ function decorate(map: TileMap, rooms: Room[], corridors: Corridor[], seed: numb
         const ty = room.y + ly;
         const i1 = ty * w + tx;
         if (tiles[i1] !== T.Floor || noDecor.has(i1)) continue;
-        if (!rng.chance(0.09)) continue;
+        if (!rng.chance(0.035)) continue;
         const d = rng.int(1, 10);
         decor[i1] = d;
         if (mx !== lx) {
@@ -576,11 +579,11 @@ function decorate(map: TileMap, rooms: Room[], corridors: Corridor[], seed: numb
     }
   }
 
-  // 走廊地面：9% 概率
+  // 走廊地面：7% 概率
   for (const cor of corridors) {
     for (const idx of cor.tiles) {
       if (tiles[idx] !== T.Floor || noDecor.has(idx)) continue;
-      if (rng.chance(0.09)) decor[idx] = rng.int(1, 10);
+      if (rng.chance(0.07)) decor[idx] = rng.int(1, 10);
     }
   }
 
@@ -871,9 +874,9 @@ function createFallback(seed: number, floor: number): Dungeon {
     ROOM_TYPE.Shop,
     ROOM_TYPE.Boss,
   ];
-  const widths = [9, 9, 9, 9, 9, 9, 11, 15];
-  const heights = [7, 7, 7, 7, 7, 7, 7, 11];
-  const y = 74;
+  const widths = [27, 27, 27, 27, 27, 27, 33, 45];
+  const heights = [21, 21, 21, 21, 21, 21, 21, 33];
+  const y = 140;
   const gap = 12;
   let x = 4;
   const rooms: Room[] = [];
@@ -910,7 +913,7 @@ function createFallback(seed: number, floor: number): Dungeon {
 
   const corridors: Corridor[] = [];
   let doorId = 0;
-  const yd = 78;
+  const yd = y + 10;
   for (let i = 1; i < rooms.length; i++) {
     const A = rooms[i - 1];
     const B = rooms[i];

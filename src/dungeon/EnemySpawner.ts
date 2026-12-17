@@ -10,8 +10,8 @@ import { FLOOR_SPAWN } from '../data/enemies';
 const ROOM_NORMAL = 1;
 const ROOM_ELITE = 3;
 
-/** 同种怪物在单个房间内的最大数量 */
-const MAX_SAME_KIND = 4;
+/** 同种怪物在单个房间内的最大数量（房间放大 3 倍后从 4 提到 6） */
+const MAX_SAME_KIND = 6;
 /** 抽取失败（费用超预算或达到同种上限）时最多连续重抽次数 */
 const MAX_RETRIES = 20;
 

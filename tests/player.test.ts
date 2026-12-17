@@ -68,6 +68,7 @@ interface TestEnv {
   camera: Camera;
   map: TileMap;
   weapons: { attackCalls: number; waveCharges: number[] };
+  fx: { burst: ReturnType<typeof vi.fn>; ring: ReturnType<typeof vi.fn> };
   getFocus: () => IInteractable | null;
   setFocus: (f: IInteractable | null) => void;
   setEnemy: (e: IEnemy | null) => void;
@@ -272,6 +273,38 @@ describe('Player', () => {
     expect(player.x - startX).toBeCloseTo(42, 4);
     // 归零时速度降到 30%
     expect(player.vx).toBeCloseTo(210 * 0.3, 4);
+  });
+
+  it('跳跃闪避：离地高度按弧线先升后落，落地归零并有余韵与落地尘土', () => {
+    const { player, state } = makeEnv();
+    const fx = (player['world'] as unknown as { fx: { burst: { mock: { calls: unknown[][] } }; ring: { mock: { calls: unknown[][] } } } }).fx;
+    state.moveX = 1;
+    state.dodge = true;
+    player.update(1 / 60);
+    state.dodge = false;
+    state.moveX = 0;
+    // 起跳帧：高度开始上升
+    expect(player.jumpHeight).toBeGreaterThan(0);
+    expect(player.landTime).toBe(0);
+    // 走过约一半时长：接近最高点
+    let peak = 0;
+    for (let i = 0; i < 5; i++) {
+      player.update(1 / 60);
+      peak = Math.max(peak, player.jumpHeight);
+    }
+    expect(peak).toBeGreaterThan(10);
+    expect(player.jumpHeight).toBeGreaterThan(6);
+    // 闪避结束时落地：高度归零、进入落地余韵、扬起落地尘土与气浪
+    for (let i = 0; i < 8; i++) player.update(1 / 60);
+    expect(player.dodgeTime).toBe(0);
+    expect(player.jumpHeight).toBe(0);
+    expect(player.landTime).toBeGreaterThan(0);
+    const dustCalls = fx.burst.mock.calls.filter((c) => c[0] === 'dust');
+    expect(dustCalls.length).toBeGreaterThanOrEqual(2); // 起跳 + 落地
+    expect(fx.ring.mock.calls.length).toBeGreaterThanOrEqual(2);
+    // 落地余韵随时间归零
+    for (let i = 0; i < 12; i++) player.update(1 / 60);
+    expect(player.landTime).toBe(0);
   });
 
   it('闪避冷却 0.8 秒内不能再次闪避', () => {

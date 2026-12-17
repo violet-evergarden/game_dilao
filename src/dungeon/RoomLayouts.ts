@@ -190,10 +190,10 @@ export function applyLayout(room: IRoom, tileMap: ITileMap, rng: IRng): string {
     );
   };
 
-  /** 2×2 石块，水平镜像；50% 再垂直镜像。 */
+  /** 2×2 石块，水平镜像；50% 再垂直镜像。大房间按面积放更多组。 */
   const buildBlocks = (): boolean => {
-    const maxPairs = Math.min(3, Math.floor(cap / 8));
-    if (maxPairs < 1) return false;
+    const maxPairs = Math.min(8, Math.max(1, Math.floor((room.w * room.h) / 180)));
+    if (cap < 8) return false;
     const bxMin = room.x + 1;
     const bxMax = room.x + Math.floor((room.w - 5) / 2);
     if (bxMax < bxMin) return false;
@@ -254,19 +254,12 @@ export function applyLayout(room: IRoom, tileMap: ITileMap, rng: IRng): string {
     return placed.length >= 2;
   };
 
-  /** 围绕中心的矩形坑环，上下（或顶部）留缺口保证连通。 */
+  /** 围绕中心的矩形坑环，上下（或顶部）留缺口保证连通；半径随房间大小缩放。 */
   const buildRing = (): boolean => {
-    let a: number;
-    let b: number;
-    if (cap >= 14) {
-      a = 2;
-      b = 2;
-    } else if (cap >= 7) {
-      a = 1;
-      b = 1;
-    } else {
-      return false;
-    }
+    if (cap < 7) return false;
+    const a = Math.max(1, Math.min(5, Math.round(room.w * 0.1)));
+    const b = Math.max(1, Math.min(4, Math.round(room.h * 0.1)));
+    if (4 * a + 4 * b > cap) return false;
     const cx = room.x + Math.floor((room.w - 1) / 2);
     const cy = room.y + Math.floor((room.h - 1) / 2);
     if (cx - a < room.x || cx + a >= room.x + room.w || cy - b < room.y || cy + b >= room.y + room.h) {
@@ -285,10 +278,10 @@ export function applyLayout(room: IRoom, tileMap: ITileMap, rng: IRng): string {
     return putMany(cells, T.Pit);
   };
 
-  /** 2～4 个 2×2 坑池，左右镜像（一个源池 → 一对 = 2 个坑池）。 */
+  /** 2～5 对 2×2 坑池，左右镜像（一个源池 → 一对 = 2 个坑池）；大房间按面积放更多组。 */
   const buildPits = (): boolean => {
-    const maxPairs = Math.min(2, Math.floor(cap / 8));
-    if (maxPairs < 1) return false;
+    const maxPairs = Math.min(5, Math.max(1, Math.floor((room.w * room.h) / 240)));
+    if (cap < 8) return false;
     const bxMin = room.x + 1;
     const bxMax = room.x + Math.floor((room.w - 5) / 2);
     if (bxMax < bxMin) return false;
@@ -318,15 +311,14 @@ export function applyLayout(room: IRoom, tileMap: ITileMap, rng: IRng): string {
     return placedPairs > 0;
   };
 
-  /** 四角 L 形石柱（小房间退化为四角单柱）。 */
+  /** 四角 L 形石柱（小房间退化为四角单柱，大房间加长到 3 格）。 */
   const buildCorners = (): boolean => {
-    const arm = cap >= 12 && room.w >= 5 && room.h >= 5 ? 2 : 1;
+    const arm = room.w >= 24 && room.h >= 18 && cap >= 20 ? 3 : cap >= 12 && room.w >= 5 && room.h >= 5 ? 2 : 1;
     const cells: [number, number][] = [];
     const addL = (cx: number, cy: number, sx: number, sy: number): void => {
-      cells.push([cx, cy]);
-      if (arm >= 2) {
-        cells.push([cx + sx, cy]);
-        cells.push([cx, cy + sy]);
+      for (let k = 0; k < arm; k++) {
+        cells.push([cx + sx * k, cy]);
+        cells.push([cx, cy + sy * k]);
       }
     };
     addL(room.x, room.y, 1, 1);
@@ -336,15 +328,20 @@ export function applyLayout(room: IRoom, tileMap: ITileMap, rng: IRng): string {
     return putMany(cells, T.Pillar);
   };
 
-  /** 交错的短墙段，左右镜像。 */
+  /** 交错的短墙段，左右镜像；长度与行距随房间大小缩放。 */
   const buildLanes = (): boolean => {
     if (cap < 4) return false;
-    const rowOffsets = room.h >= 9 ? [2, room.h - 3] : [2];
-    const segLen = room.w >= 13 ? 3 : 2;
+    const rowOffsets =
+      room.h >= 18
+        ? [Math.max(2, Math.floor(room.h * 0.25)), Math.min(room.h - 3, Math.floor(room.h * 0.75))]
+        : room.h >= 9
+          ? [2, room.h - 3]
+          : [2];
+    const segLen = Math.max(2, Math.min(8, Math.floor(room.w * 0.2)));
     let any = false;
     for (let r = 0; r < rowOffsets.length; r++) {
       const y = room.y + rowOffsets[r];
-      const off = 2 + (r % 2);
+      const off = 3 + (r % 2) * 2;
       const cells: [number, number][] = [];
       for (let k = 0; k < segLen; k++) {
         const lx = room.x + off + k;

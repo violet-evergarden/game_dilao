@@ -899,10 +899,27 @@ export class ThreeWorld implements FxSink {
     const ry = Math.round(e.py + (e.y - e.py) * alpha);
     const z = 20 + ry * 0.01;
 
-    // 脚下阴影（主角体型更大，影子也更宽）
-    const sw = e === world.player ? 18 : Math.max(6, e.hw * 2 + 2);
+    // 脚下阴影（主角体型更大，影子也更宽）；跳跃闪避时影子留在地面并随离地高度缩小、变淡
+    const isPlayer = e === world.player;
+    const jump = isPlayer ? world.player.jumpHeight : 0;
+    const jr = Math.min(1, jump / 14);
+    const sw = (isPlayer ? 18 : Math.max(6, e.hw * 2 + 2)) * (1 - 0.3 * jr);
     const ry2 = Math.max(2, Math.round(sw / 5));
-    this.drawCanvasSprite(this.discTex, rx, LOGICAL_H - (ry + e.hh), sw, ry2 * 2 + 1, { z: z - 0.02, alpha: 0.35, color: '#000000' });
+    if (isPlayer) {
+      const outer = Math.max(3, Math.round(sw * 1.45));
+      this.drawCanvasSprite(this.discTex, rx, LOGICAL_H - (ry + e.hh), outer, Math.max(3, Math.round(outer / 5)) * 2 + 1, {
+        z: z - 0.03,
+        alpha: 0.14 * (1 - 0.4 * jr),
+        color: '#000000',
+      });
+      this.drawCanvasSprite(this.discTex, rx, LOGICAL_H - (ry + e.hh), sw, ry2 * 2 + 1, {
+        z: z - 0.02,
+        alpha: 0.34 * (1 - 0.35 * jr),
+        color: '#000000',
+      });
+    } else {
+      this.drawCanvasSprite(this.discTex, rx, LOGICAL_H - (ry + e.hh), sw, ry2 * 2 + 1, { z: z - 0.02, alpha: 0.35, color: '#000000' });
+    }
 
     if (e === world.player) {
       const p = world.player;
@@ -937,12 +954,12 @@ export class ThreeWorld implements FxSink {
     }
     const flash = e.flash > 0 ? '#ffffff' : undefined;
 
-    // 玩家闪避残影
+    // 玩家闪避残影（高度略低于当前腾空高度，形成上跃的轨迹）
     if (e === world.player && world.player.dodgeTime > 0) {
       const dx = world.player.dodgeDirX;
       const dy = world.player.dodgeDirY;
       for (let k = 2; k >= 1; k--) {
-        this.drawAnim(sheet, e.anim, Math.round(rx - dx * k * 9), Math.round(ry - dy * k * 9 + e.hh), {
+        this.drawAnim(sheet, e.anim, Math.round(rx - dx * k * 9), Math.round(ry - jump * 0.5 - dy * k * 9 + e.hh), {
           flipX,
           alpha: k === 1 ? 0.35 : 0.18,
           z: z - 0.01 * k,
@@ -950,14 +967,14 @@ export class ThreeWorld implements FxSink {
       }
     }
 
-    this.drawAnim(sheet, e.anim, rx, ry + e.hh, { flipX, alpha: e.alpha, flash, z });
+    this.drawAnim(sheet, e.anim, rx, Math.round(ry - jump) + e.hh, { flipX, alpha: e.alpha, flash, z });
   }
 
   private drawWeapon(world: IWorld, alpha: number): void {
     const player = world.player;
     const rx = Math.round(player.px + (player.x - player.px) * alpha);
     const ry = Math.round(player.py + (player.y - player.py) * alpha);
-    const pose = computeWeaponPose(world, rx, ry);
+    const pose = computeWeaponPose(world, rx, ry - (player.jumpHeight || 0));
     if (!pose) return;
     const baseZ = 20 + ry * 0.01;
     // 朝上时画在人物身后（不再糊在脸上），其余时候在人物身前

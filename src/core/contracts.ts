@@ -853,6 +853,10 @@ export interface IPlayer extends IEntity {
   invuln: number;
   /** 闪避位移剩余时间（秒） */
   dodgeTime: number;
+  /** 跳跃闪避时的离地高度（像素，0 = 站在地面）：渲染层把人物与武器抬高、影子留在地面 */
+  jumpHeight: number;
+  /** 落地后的余韵计时（秒，0..0.12）：用于落地尘土 / 轻微下沉 */
+  landTime: number;
   /** 闪避冷却剩余时间（秒） */
   dodgeCooldown: number;
   dodgeDirX: number;

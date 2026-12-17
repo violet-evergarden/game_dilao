@@ -5,8 +5,8 @@ import { RNG } from '../src/core/RNG';
 import { generate } from '../src/dungeon/DungeonGenerator';
 import { TileMap } from '../src/dungeon/TileMap';
 
-const W = 188;
-const H = 160;
+const W = 384;
+const H = 300;
 const DIRS: [number, number][] = [
   [1, 0],
   [-1, 0],
