@@ -12,12 +12,14 @@ import { UPGRADE_BY_ID } from '../data/upgrades';
 import { WEAPON_DEFS } from '../data/weapons';
 import { fmt } from '../core/math';
 import { describeMods } from '../items/Equipment';
+import { EQUIPMENT_BY_ID, EQUIPMENT_SETS, countEquippedSet } from '../data/equipment';
 import { RESONANCES, getActiveResonances, tagCount } from '../items/ItemSystem';
 import { playerSheet } from '../renderer/playerView';
 import { PixelFont } from '../renderer/PixelFont';
 import { PixelRenderer } from '../renderer/PixelRenderer';
 import { wrapText } from './LevelUpUI';
 import { THEME, TAG_NAMES, SCHOOL_COLORS, rarityColor } from './theme';
+import { Palette } from '../renderer/Palette';
 import { button, countBadge, dim, hit, panel, pointer, slotFrame, tagChip, text } from './UIKit';
 
 const X = 24;
@@ -62,7 +64,7 @@ const MOD_DISPLAY: { key: keyof StatMods; label: string; pct?: boolean }[] = [
 
 /** 武器技能在面板里的强调色 */
 function skillColor(kind: string): string {
-  return kind === 'fire' ? SCHOOL_COLORS.fire : kind === 'staff' ? SCHOOL_COLORS.storm : kind === 'bow' ? SCHOOL_COLORS.swift : kind === 'longsword' ? SCHOOL_COLORS.guard : SCHOOL_COLORS.haste;
+  return kind === 'fire' ? SCHOOL_COLORS.fire : kind === 'staff' ? SCHOOL_COLORS.storm : kind === 'bow' ? SCHOOL_COLORS.swift : kind === 'longsword' || kind === 'greatsword' ? SCHOOL_COLORS.guard : SCHOOL_COLORS.haste;
 }
 
 export class InventoryUI implements IScreen {
@@ -378,9 +380,21 @@ export class InventoryUI implements IScreen {
     const typeName = inst.slot === 'weapon' ? '武器' : inst.slot === 'armor' ? '护甲' : '饰品';
     const typeLine = sel.kind === 'slot' ? `${RARITY_NAMES[inst.rarity]} · ${slotName[sel.slot]}` : `${RARITY_NAMES[inst.rarity]} · ${typeName}`;
     text(ctx, typeLine, dx + 8, dy + 22, { color: rarityColor(inst.rarity) });
-    PixelRenderer.fillRect(ctx, dx + 8, dy + 36, dw - 16, 1, '#2a2436');
+    // 套装信息（第 8 批 G3）：显示所属套装与已装备件数 / 需求件数
+    const eqDef = EQUIPMENT_BY_ID[inst.baseId];
+    const setInfo = eqDef?.setId ? EQUIPMENT_SETS[eqDef.setId] : undefined;
+    let dy0 = dy + 36;
+    if (setInfo && eqDef?.setId) {
+      const have = countEquippedSet(this.world.player, eqDef.setId);
+      const full = have >= setInfo.pieces.length;
+      text(ctx, `套装·${setInfo.name} ${have}/${setInfo.pieces.length}${full ? '（已激活）' : ''}`, dx + 8, dy + 33, {
+        color: full ? THEME.accent : Palette.blue4,
+      });
+      dy0 = dy + 47;
+    }
+    PixelRenderer.fillRect(ctx, dx + 8, dy0, dw - 16, 1, '#2a2436');
 
-    let ty = dy + 41;
+    let ty = dy0 + 5;
     const mods = describeMods(inst.mods);
     const modLines = mods ? wrapTokens(mods, dw - 16) : [];
     for (let i = 0; i < modLines.length && i < 3; i++) {

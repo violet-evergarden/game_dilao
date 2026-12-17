@@ -60,6 +60,33 @@ export const WEAPON_DEFS: Record<WeaponKind, WeaponDef> = {
     armorPen: 0,
     sfx: 'swingHeavy',
   },
+  greatsword: {
+    kind: 'greatsword',
+    name: '大剑',
+    desc: '沉重的大剑：挥砍范围大、伤害高、击退强，但出手很慢。',
+    sprite: 'wpn_greatsword',
+    skillName: '震地斩',
+    skillDesc: '蓄力重砸地面，震退周围一圈敌人；蓄满附带眩晕。',
+    skillCooldown: 1.3,
+    skillIcon: 'skill_whirl',
+    ranged: false,
+    damage: 2.4,
+    cooldown: 0.78,
+    range: 52,
+    arc: (105 * Math.PI) / 180,
+    knockback: 220,
+    critBonus: 0,
+    projectileSpeed: 0,
+    projectileSprite: '',
+    projectileRadius: 0,
+    pierce: 0,
+    homing: 0,
+    aoeRadius: 0,
+    burnDps: 0,
+    burnTime: 0,
+    armorPen: 0,
+    sfx: 'swingHeavy',
+  },
   bow: {
     kind: 'bow',
     name: '弓箭',
@@ -143,4 +170,24 @@ export const WEAPON_DEFS: Record<WeaponKind, WeaponDef> = {
   },
 };
 
-export const WEAPON_KINDS: WeaponKind[] = ['shortsword', 'longsword', 'bow', 'staff', 'fire'];
+export const WEAPON_KINDS: WeaponKind[] = ['shortsword', 'longsword', 'greatsword', 'bow', 'staff', 'fire'];
+
+/** 武器进化名（第 8 批 B2）：在锻造台二次强化（等级 ≥ 4 且已 +10%）时触发 */
+export const EVOLVED_NAMES: Record<WeaponKind, string> = {
+  shortsword: '裂空刃',
+  longsword: '裁决',
+  greatsword: '碎地者',
+  bow: '鹰眼',
+  staff: '星轨',
+  fire: '日珥',
+};
+
+/** 武器进化说明（替换到装备描述中） */
+export const EVOLVED_DESC: Record<WeaponKind, string> = {
+  shortsword: '已进化：剑气斩分裂为三道并行剑气，基础伤害 +15%。',
+  longsword: '已进化：旋风斩范围 +25%、击退 ×1.5，蓄满眩晕延长到 1 秒。',
+  greatsword: '已进化：震地斩范围 +20%、蓄满眩晕更长，基础伤害 +15%。',
+  bow: '已进化：箭雨额外 +2 支且全部多穿透 1 个敌人，基础伤害 +15%。',
+  staff: '已进化：追踪魔弹额外 +2 枚并附带小范围爆炸，普攻多发 1 枚。',
+  fire: '已进化：烈焰新星爆炸范围 +20%、灼烧延长 2 秒，基础伤害 +15%。',
+};

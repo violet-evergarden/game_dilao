@@ -65,6 +65,33 @@ function longsword(): SpriteDef {
   return fromGrid('wpn_longsword', g, 2, 8);
 }
 
+/** 大剑（第 8 批 B1）：宽厚剑身 + 厚重金护手，攻击距离最长、出手最慢的近战武器 */
+function greatsword(): SpriteDef {
+  const g = new PixelGrid(16, 16);
+  g.hline(6, 11, 6, '6');
+  g.hline(6, 13, 7, '7');
+  g.hline(6, 14, 8, 'X');
+  g.hline(6, 13, 9, '7');
+  g.hline(6, 12, 10, 'f');
+  g.set(14, 8, 'X');
+  g.set(13, 8, '7');
+  // 厚重护手
+  g.vline(5, 4, 12, 'F');
+  g.set(5, 4, 'J');
+  g.set(5, 12, 'E');
+  g.set(4, 5, 'F');
+  g.set(4, 11, 'E');
+  g.hline(4, 6, 8, 'J');
+  // 握柄与柄头
+  g.hline(1, 3, 8, 'p');
+  g.hline(1, 3, 9, 'o');
+  g.set(1, 7, 'O');
+  g.set(1, 10, 'O');
+  g.set(0, 8, 'F');
+  g.set(0, 9, 'E');
+  return fromGrid('wpn_greatsword', g, 2, 8);
+}
+
 /** 木弓：弓背朝右凸，弦在左侧；锚点取整张弓的中心 (8,8)。 */
 const BOW = fromRows(
   'wpn_bow',
@@ -381,15 +408,52 @@ function worldFire(): SpriteDef {
   return fromGrid('wpnw_fire', g, 4, 12);
 }
 
+/** 世界武器：大剑（24×24，宽刃与厚护手，锚点在握柄 (4,12)） */
+function worldGreatsword(): SpriteDef {
+  const g = new PixelGrid(24, 24);
+  g.hline(7, 20, 8, '6');
+  g.hline(7, 22, 9, '7');
+  g.hline(7, 23, 10, 'X');
+  g.hline(7, 23, 11, '7');
+  g.hline(7, 23, 12, '6');
+  g.hline(7, 22, 13, '6');
+  g.hline(7, 21, 14, 'f');
+  g.hline(7, 19, 15, 'f');
+  g.set(21, 8, '7');
+  g.set(21, 14, 'f');
+  // 宽厚护手（上下各伸出一截）
+  g.vline(6, 4, 19, 'F');
+  g.set(6, 4, 'J');
+  g.set(6, 19, 'E');
+  g.vline(5, 5, 18, 'E');
+  g.set(5, 5, 'J');
+  g.set(5, 18, 'o');
+  g.hline(4, 6, 11, 'J');
+  g.hline(4, 6, 12, 'F');
+  // 长握柄与柄头
+  g.hline(1, 4, 11, 'p');
+  g.hline(1, 4, 12, 'o');
+  g.set(1, 10, 'O');
+  g.set(1, 13, 'O');
+  g.set(3, 12, 'p');
+  g.set(0, 10, 'F');
+  g.set(0, 11, 'J');
+  g.set(0, 12, 'E');
+  g.set(0, 13, 'E');
+  return fromGrid('wpnw_greatsword', g, 4, 12);
+}
+
 export const WEAPON_SPRITES: SpriteDef[] = [
   { key: 'proj_wave', rows: PROJ_WAVE },
   shortsword(),
   longsword(),
+  greatsword(),
   BOW,
   staff(),
   fireStaff(),
   worldShortsword(),
   worldLongsword(),
+  worldGreatsword(),
   worldBow(),
   worldStaff(),
   worldFire(),

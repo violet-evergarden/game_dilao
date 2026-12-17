@@ -315,6 +315,11 @@ export class Boss extends Enemy implements IBoss {
     world.events.emit('boss:phase', { boss: this, phase: this.phase });
     world.audio.play('bossPhase');
     world.events.emit('fx:shake', { amount: 4, duration: 0.3 });
+    // 阶段转换演出（第 8 批 B3）：随阶段变大的橙金冲击环 + 爆炸碎光 + 阶段横幅
+    world.fx.ring(this.x, this.y, 26 + this.phase * 8, '#f7a83b', 0.45);
+    world.fx.ring(this.x, this.y, 16 + this.phase * 5, '#fff0a0', 0.3);
+    world.fx.burst('explosion', this.x, this.y);
+    world.events.emit('ui:toast', { text: `${this.bossDef.name} · 第 ${this.phase + 1} 阶段`, color: '#ffd24a' });
 
     // 中断当前模式，原地等待 1 秒
     this.pattern = null;

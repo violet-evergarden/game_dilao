@@ -8,7 +8,8 @@ import { Enemy } from '../src/entities/Enemy';
 import { Projectile } from '../src/entities/Projectile';
 import { ENEMY_DEFS } from '../src/data/enemies';
 import { ELITE_SCALE, eliteTint } from '../src/renderer/feedback';
-import { makePlayer, makeWorld } from './helpers/fakeWorld';
+import { DamageSystem } from '../src/combat/DamageSystem';
+import { makeEnemy, makePlayer, makeWorld, wire } from './helpers/fakeWorld';
 import type { FakeWorld } from './helpers/fakeWorld';
 
 function makeRoom(over: Partial<IRoom> = {}): IRoom {
@@ -554,5 +555,46 @@ describe('怪物追击与攻击预警（第 8 批 V5）', () => {
     const { world, enemy } = setup('slime', { x: 100, y: 100, playerX: 400, playerY: 400 });
     enemy.update(0.01);
     expect(world.logs.telegraphLines).toHaveLength(0);
+  });
+});
+
+describe('自爆虫（第 8 批 B5）', () => {
+  it('贴近后原地蓄爆（圆形预警）并炸伤玩家，同归于尽', () => {
+    const { world, enemy } = setup('bomber', { x: 100, y: 100, playerX: 118, playerY: 100 });
+    wire(world, { damage: new DamageSystem(world) });
+    (world as unknown as { level: { addXp(): void } }).level = { addXp() {} };
+    enemy.update(0.01);
+    expect(enemy.state).toBe('windup');
+    expect(world.logs.telegraphCircles).toHaveLength(1);
+    const tele = world.logs.telegraphCircles[0];
+    expect(tele).toMatchObject({ x: 100, y: 100, radius: 30 });
+    expect(tele.duration).toBeCloseTo(ENEMY_DEFS.bomber.windup, 5);
+    // 原地蓄爆不移动
+    const bx = enemy.x;
+    enemy.update(0.3);
+    expect(enemy.x).toBe(bx);
+    // 等待引爆
+    for (let i = 0; i < 40; i++) enemy.update(0.02);
+    expect(enemy.state).toBe('dead');
+    // 玩家被炸到（真实 DamageSystem 结算：生命减少）
+    expect(world.player.hp).toBeLessThan(world.player.stats.maxHp);
+    expect(world.stats.damageTaken).toBe(ENEMY_DEFS.bomber.attack);
+  });
+
+  it('蓄爆期间玩家跑出范围就炸不到；爆炸会误伤范围内的其他敌人', () => {
+    const { world, enemy } = setup('bomber', { x: 100, y: 100, playerX: 118, playerY: 100 });
+    wire(world, { damage: new DamageSystem(world) });
+    (world as unknown as { level: { addXp(): void } }).level = { addXp() {} };
+    const other = makeEnemy(9, 112, 100);
+    world.enemies.push(other);
+    enemy.update(0.01);
+    expect(enemy.state).toBe('windup');
+    world.player.x = 300;
+    world.player.y = 100;
+    for (let i = 0; i < 40; i++) enemy.update(0.02);
+    expect(world.player.hp).toBe(world.player.stats.maxHp);
+    expect(world.stats.damageTaken).toBe(0);
+    expect(other.hp).toBeLessThan(100);
+    expect(enemy.state).toBe('dead');
   });
 });

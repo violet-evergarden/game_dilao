@@ -42,6 +42,7 @@ const HIT_BURST_BY_DEF: Record<string, FxKind> = {
   ghost: 'wisp',
   archer: 'blood',
   guard: 'blood',
+  bomber: 'blood',
   boss_slime: 'goo',
   boss_bone: 'bone',
   boss_abyss: 'wisp',

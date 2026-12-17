@@ -6,6 +6,7 @@ import { TILE } from '../core/contracts';
 import type { FxKind, ICombatSystem, IEnemy, IEntity, IProjectile, IWorld, ProjectileInit, StatusType } from '../core/contracts';
 import { angleDiff, distSq } from '../core/math';
 import { applyHitStatuses } from './WeaponSystem';
+import { hasResonance } from '../items/ItemSystem';
 
 /** 追踪子弹搜索目标的最大距离（像素） */
 const HOMING_RANGE = 150;
@@ -203,7 +204,9 @@ export class CombatSystem implements ICombatSystem {
         s.time -= dt;
         if (s.type === 'burn' || s.type === 'poison') {
           s.tick += dt;
-          const dmg = s.power * s.stacks * s.tick;
+          // 剧毒共鸣（第 8 批 G3）：毒伤 +30%
+          let dmg = s.power * s.stacks * s.tick;
+          if (s.type === 'poison' && hasResonance(world, 'poison')) dmg *= 1.3;
           // 不足 1 点的伤害先累计，避免小额持续伤害被取整放大
           if (s.tick >= DOT_INTERVAL && dmg >= 1) {
             s.tick = 0;
@@ -229,7 +232,8 @@ export class CombatSystem implements ICombatSystem {
       if (type === 'burn') {
         if (power > s.power) s.power = power;
       } else if (type === 'poison') {
-        if (s.stacks < MAX_POISON_STACKS) s.stacks++;
+        const cap = MAX_POISON_STACKS + (hasResonance(this.world, 'poison') ? 2 : 0);
+        if (s.stacks < cap) s.stacks++;
       } else if (type === 'slow') {
         const p = Math.min(MAX_SLOW, power);
         if (p > s.power) s.power = p;

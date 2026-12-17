@@ -68,7 +68,7 @@ const ITEMS_COLS = 4;
 const ITEMS_TOUCH_Y = 98;
 
 /** 武器精灵的锚点 x（握柄位置），用于把 16×16 武器图标在 24×24 技能格里居中 */
-const WEAPON_ANCHOR_X: Record<string, number> = { shortsword: 3, longsword: 2, bow: 8, staff: 2, fire: 2 };
+const WEAPON_ANCHOR_X: Record<string, number> = { shortsword: 3, longsword: 2, greatsword: 2, bow: 8, staff: 2, fire: 2 };
 const RARITY_NAMES = ['普通', '优秀', '稀有', '史诗', '传说'];
 
 /** 本局用时格式 mm:ss（与结算界面一致） */
@@ -655,22 +655,29 @@ export class GameHUD implements IScreen {
       }
     }
     if (!boss) return;
-    const name = 'bossDef' in boss ? (boss as unknown as { bossDef: { name: string } }).bossDef.name : boss.def.name;
+    const bdef = (boss as unknown as { bossDef?: { name: string; title?: string; phases?: { hpThreshold: number }[] } }).bossDef;
+    const name = bdef ? bdef.name : boss.def.name;
     // 触摸模式下武器栏在顶部居中（24..48），Boss 血条要让到它下面
     const y = touch ? 54 : 28;
     ctx.globalAlpha = 0.55;
     PixelRenderer.fillRect(ctx, 214, y - 2, 212, 28, '#06050a');
     ctx.globalAlpha = 1;
-    text(ctx, name, LOGICAL_W / 2, y, { align: 'center', color: THEME.mana });
+    text(ctx, bdef?.title ? `${name} · ${bdef.title}` : name, LOGICAL_W / 2, y, { align: 'center', color: THEME.mana });
     meter(ctx, 220, y + 15, 200, 8, Math.max(0, boss.hp / boss.maxHp), THEME.hp, THEME.hpDark, THEME.hpLight);
     // 阶段刻度：在 Boss 血条上标出阶段切换的血量阈值
-    const def = (boss as unknown as { bossDef?: { phases?: { hpThreshold: number }[] } }).bossDef;
-    if (def && def.phases) {
-      for (let i = 1; i < def.phases.length; i++) {
-        const tx = 220 + Math.round(200 * Math.min(1, def.phases[i].hpThreshold));
+    if (bdef && bdef.phases) {
+      for (let i = 1; i < bdef.phases.length; i++) {
+        const tx = 220 + Math.round(200 * Math.min(1, bdef.phases[i].hpThreshold));
         PixelRenderer.fillRect(ctx, tx, y + 15, 2, 8, Palette.black);
         PixelRenderer.fillRect(ctx, tx, y + 14, 2, 2, THEME.accent);
       }
+    }
+    // 阶段转换无敌期间（第 8 批 B3）：血条金色脉冲框 + 右侧「蓄势」提示
+    const invuln = !!(boss as unknown as { invulnerable?: boolean }).invulnerable;
+    if (invuln) {
+      const pulse = Math.floor(this.world.time.elapsed * 8) % 2 === 0;
+      PixelRenderer.rect(ctx, 216, y - 1, 208, 26, pulse ? THEME.borderFocus : THEME.borderBright);
+      text(ctx, '蓄势', 428, y + 2, { color: pulse ? THEME.accent : Palette.gold4 });
     }
   }
 }

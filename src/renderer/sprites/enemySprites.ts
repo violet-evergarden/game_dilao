@@ -821,7 +821,61 @@ const GUARD_FRAMES: string[][] = [
   ),
 ];
 
-// __MORE_ENEMY_FRAMES__
+/**
+ * bomber 自爆虫（第 8 批 B5）：16×16，赤红圆滚滚的爆裂虫——头顶引线、凶眼、小短腿；
+ * 13 帧由同一基础造型经像素网格变换得到（idle 2 / walk 4 / attack 2 鼓胀 / hurt 1 / death 4 塌落成灰）。
+ */
+function bomberFrames(): string[][] {
+  const base = new PixelGrid(16, 16);
+  // 圆滚滚的赤红身体：暗红底 → 主体红 → 左上受光高光
+  base.ellipse(7.5, 9.5, 6, 5, 'G');
+  base.ellipse(7.5, 9, 5.2, 4.2, 'h');
+  base.ellipse(6.2, 7.6, 3.2, 2.2, 'H');
+  base.ellipse(5.2, 6.9, 1.4, 0.8, 'l');
+  // 腹部暗面
+  base.ellipse(9.8, 11.8, 3.2, 2.0, 'G');
+  // 引信与火花
+  base.rect(7, 1, 2, 4, '6');
+  base.set(8, 1, '7');
+  base.set(8, 0, 'j');
+  base.set(9, 0, 'K');
+  // 凶眼
+  base.rect(4, 8, 2, 2, '0');
+  base.rect(9, 8, 2, 2, '0');
+  base.set(4, 8, '7');
+  base.set(9, 9, '7');
+  // 小短腿
+  for (const x of [3, 6, 9, 12]) base.set(x, 14, 'o');
+  const b = base.outline('0');
+  const frames: string[][] = [];
+  frames[0] = b.clone().rows();
+  frames[1] = b.clone().scaleY(0.93).rows();
+  // walk：左右摇晃并挤压
+  frames[2] = b.clone().shift(-1, 0).scaleY(0.95).rows();
+  frames[3] = b.clone().scaleY(0.9).rows();
+  frames[4] = b.clone().shift(1, 0).scaleY(0.95).rows();
+  frames[5] = b.clone().scaleY(0.92).rows();
+  // attack：鼓胀、通体发亮（引信点燃）
+  frames[6] = b.clone().scaleY(1.05).replace('h', 'j').rows();
+  frames[7] = b.clone().scaleY(1.1).replace('h', 'K').replace('j', 'X').rows();
+  // hurt：压扁 + 发暗
+  frames[8] = b.clone().scaleY(0.8).replace('H', 'h').rows();
+  // death：炸扁塌落成灰
+  frames[9] = b.clone().scaleY(0.62).replace('j', 'i').rows();
+  frames[10] = b.clone().scaleY(0.42).replace('h', 'g').replace('j', 'i').rows();
+  frames[11] = b.clone().scaleY(0.26).replace('h', 'g').replace('H', 'g').rows();
+  const ash = new PixelGrid(16, 16);
+  ash.ellipse(7.5, 13, 5, 1.6, 'G');
+  ash.ellipse(7.5, 13, 3, 0.9, 'g');
+  ash.set(5, 12, '4');
+  ash.set(10, 12, '4');
+  frames[12] = ash.outline('0').rows();
+  return frames;
+}
+
+const BOMBER_FRAMES: string[][] = bomberFrames();
+
+// __MORE_ENEMY_FRAMES__// __MORE_ENEMY_FRAMES__
 
 const CHAR_ANIMS: AnimSet = {
   idle: { frames: [0, 1], fps: 3, loop: true },
@@ -839,6 +893,7 @@ export const ENEMY_SPRITES: SpriteSheetDef[] = [
   sheet16('archer', ARCHER_FRAMES),
   sheet16('ghost', GHOST_FRAMES),
   sheet16('guard', GUARD_FRAMES),
+  sheet16('bomber', BOMBER_FRAMES),
   sheet8('ally_wisp', WISP_FRAMES, 4),
   sheet16('ally_skeleton', ALLY_SKELETON_FRAMES),
 ];
@@ -849,6 +904,7 @@ export const ENEMY_ANIMS: Record<string, AnimSet> = {
   archer: CHAR_ANIMS,
   ghost: CHAR_ANIMS,
   guard: CHAR_ANIMS,
+  bomber: CHAR_ANIMS,
   ally_skeleton: CHAR_ANIMS,
   // 鬼火本体只有 idle/walk；attack/death 是为了兼容统一的动画校验（导演系统不会用到）。
   ally_wisp: {

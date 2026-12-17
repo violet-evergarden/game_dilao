@@ -132,7 +132,8 @@ export class Player extends Entity implements IPlayer {
   }
 
   get dodgeCooldownMax(): number {
-    return DODGE_COOLDOWN;
+    // 迅捷共鸣（第 8 批 G3）：闪避冷却 ×0.8
+    return DODGE_COOLDOWN * (this.stats.dodgeCooldownMult ?? 1);
   }
 
   get skillCooldownMax(): number {

@@ -34,6 +34,10 @@ const RANGED_TELEGRAPH_WIDTH = 2;
 const GUARD_RECOVER = 0.7;
 const GUARD_TELEGRAPH_OFFSET = 12;
 const GUARD_TELEGRAPH_RADIUS = 20;
+/** 自爆虫（第 8 批 B5）：触发引爆的距离、爆炸半径与误伤同伴倍率 */
+const BOMBER_TRIGGER_DIST = 26;
+const BOMBER_BLAST_RADIUS = 30;
+const BOMBER_ALLY_DAMAGE_MULT = 1.5;
 /** 史莱姆扑击 / 骷髅突进的直线预警宽度（约等于怪物身宽，第 8 批 V5） */
 const SLIME_HOP_TELEGRAPH_WIDTH = 10;
 const MELEE_TELEGRAPH_WIDTH = 8;
@@ -253,6 +257,8 @@ export class Enemy extends Entity implements IEnemy {
       this.updateRanged(dt, speedMul, sees);
     } else if (this.def.ai === 'guard') {
       this.updateGuard(dt, speedMul, sees);
+    } else if (this.def.ai === 'bomber') {
+      this.updateBomber(dt, speedMul, sees);
     } else {
       this.updateMelee(dt, speedMul, sees);
     }
@@ -694,6 +700,63 @@ export class Enemy extends Entity implements IEnemy {
       return;
     }
 
+    this.setState('chase');
+    this.moveToward(player.x, player.y, this.def.speed * speedMul, dt);
+  }
+
+  /**
+   * 自爆虫（第 8 批 B5）：追击玩家 → 进入触发距离后原地蓄爆（圆形预警）→ 引爆：
+   * 对圈内玩家与其余敌人（1.5 倍误伤）造成范围伤害并同归于尽。
+   */
+  private updateBomber(dt: number, speedMul: number, sees: boolean): void {
+    const world = this.world;
+    const player = world.player;
+
+    if (this.state === 'windup') {
+      if (this.stateTime >= this.def.windup) {
+        const R = BOMBER_BLAST_RADIUS;
+        world.fx.burst('explosion', this.x, this.y);
+        world.fx.ring(this.x, this.y, R, '#f7a83b', 0.3);
+        world.audio.play('explosion');
+        world.events.emit('fx:shake', { amount: 2, duration: 0.15 });
+        const pdx = player.x - this.x;
+        const pdy = player.y - this.y;
+        const pr = R + player.hw;
+        if (!player.dead && pdx * pdx + pdy * pdy <= pr * pr) {
+          world.damage.damagePlayer(this.attack, this, 'aoe');
+        }
+        const es = world.enemies;
+        for (let i = 0; i < es.length; i++) {
+          const e = es[i];
+          if (e === this || !e.alive || e.state === 'dead') continue;
+          const dx = e.x - this.x;
+          const dy = e.y - this.y;
+          const rr = R + Math.max(e.hw, e.hh);
+          if (dx * dx + dy * dy <= rr * rr) {
+            world.damage.damageEnemy(e, this.attack * BOMBER_ALLY_DAMAGE_MULT, { kind: 'aoe', from: this });
+          }
+        }
+        // 同归于尽：走正常伤害结算（发经验与掉落），自身已经引爆过了
+        this.hp = 1;
+        world.damage.damageEnemy(this, this.maxHp + 999, { kind: 'hazard' });
+      }
+      return;
+    }
+
+    if (!sees) {
+      this.setState('idle');
+      return;
+    }
+    const dx = player.x - this.x;
+    const dy = player.y - this.y;
+    this.facing = Math.atan2(dy, dx);
+    const d2 = dx * dx + dy * dy;
+    if (d2 <= BOMBER_TRIGGER_DIST * BOMBER_TRIGGER_DIST && this.attackTimer <= 0) {
+      this.attackTimer = this.def.attackCooldown * this.cooldownMul;
+      this.setState('windup');
+      world.fx.telegraphCircle(this.x, this.y, BOMBER_BLAST_RADIUS, this.def.windup);
+      return;
+    }
     this.setState('chase');
     this.moveToward(player.x, player.y, this.def.speed * speedMul, dt);
   }

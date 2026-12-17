@@ -529,7 +529,7 @@ export type Rarity = (typeof Rarity)[keyof typeof Rarity];
 export const RARITY_NAMES = ['普通', '优秀', '稀有', '史诗', '传说'] as const;
 export const RARITY_COLORS = ['#b9b7c4', '#8fd65a', '#73a9f2', '#b07cf0', '#ffd24a'] as const;
 
-export type WeaponKind = 'shortsword' | 'longsword' | 'bow' | 'staff' | 'fire';
+export type WeaponKind = 'shortsword' | 'longsword' | 'greatsword' | 'bow' | 'staff' | 'fire';
 
 /** 人物四向朝向（跟随移动方向，用于选择高清人物精灵表） */
 export type ViewDir = 'down' | 'up' | 'left' | 'right';
@@ -591,6 +591,8 @@ export interface StatMods {
   goldBonus?: number;
   /** 每秒回复的生命值 */
   regen?: number;
+  /** 武器是否已进化（第 8 批 B2：1 = 已进化，可由锻造台二次强化触发，随装备实例存档） */
+  evolved?: number;
 }
 
 /** 一件具体的装备实例（可 JSON 序列化，存档里直接存它）。 */
@@ -622,6 +624,8 @@ export interface EquipmentDef {
   sprite: string;
   mods: StatMods;
   special: string | null;
+  /** 可选：套装 id（第 8 批 G3：同时装备同套装的全部件数激活套装效果） */
+  setId?: string;
   /** 出现权重 */
   weight: number;
   price: number;
@@ -695,7 +699,7 @@ export interface UpgradeDef {
   apply(w: IWorld): void;
 }
 
-export type EnemyAIKind = 'slime' | 'melee' | 'ranged' | 'ghost' | 'guard' | 'boss';
+export type EnemyAIKind = 'slime' | 'melee' | 'ranged' | 'ghost' | 'guard' | 'bomber' | 'boss';
 
 /** 怪物固定属性（data/enemies.ts）。实际数值会按层数缩放。 */
 export interface EnemyDef {
@@ -837,6 +841,8 @@ export interface PlayerStats {
   xpBonus: number;
   /** 每秒回复的生命值 */
   regen: number;
+  /** 可选：闪避冷却倍率（第 8 批 G3：迅捷共鸣 0.8；缺省 1） */
+  dodgeCooldownMult?: number;
 }
 
 export type DamageKind = 'melee' | 'projectile' | 'aoe' | 'dot' | 'thorns' | 'summon' | 'contact' | 'hazard';
@@ -1310,7 +1316,7 @@ export type SfxName =
   | 'warn'
   | 'wave';
 
-export type MusicTrack = 'none' | 'menu' | 'explore' | 'combat' | 'boss' | 'victory' | 'dead';
+export type MusicTrack = 'none' | 'menu' | 'explore' | 'combat' | 'elite' | 'shop' | 'boss' | 'victory' | 'dead';
 
 export interface IAudioSystem {
   /** 浏览器要求用户手势后才能发声：首次点击 / 按键时调用 */

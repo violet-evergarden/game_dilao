@@ -4,6 +4,7 @@
 import type { AllyKind, IAlly, IWorld } from '../core/contracts';
 import { TAU, angleTo } from '../core/math';
 import { Entity } from './Entity';
+import { hasResonance } from '../items/ItemSystem';
 
 const WISP_ORBIT_RADIUS = 14;
 const WISP_ANGULAR_SPEED = 2;
@@ -96,7 +97,8 @@ export class Ally extends Entity implements IAlly {
       angle: shotAngle,
       speed: WISP_BOLT_SPEED,
       owner: 'player',
-      damage: world.damage.rollPlayerDamage(0.5).amount,
+      // 召唤共鸣（第 8 批 G3）：召唤物伤害 +25%
+      damage: world.damage.rollPlayerDamage(hasResonance(world, 'summon') ? 0.5 * 1.25 : 0.5).amount,
       sprite: 'proj_bolt',
       radius: 2,
       life: WISP_BOLT_LIFE,
@@ -119,7 +121,7 @@ export class Ally extends Entity implements IAlly {
         // 近身攻击
         this.facing = angleTo(this.x, this.y, target.x, target.y);
         if (this.attackTimer <= 0) {
-          world.damage.damageEnemy(target, world.damage.rollPlayerDamage(0.8).amount, {
+          world.damage.damageEnemy(target, world.damage.rollPlayerDamage(hasResonance(world, 'summon') ? 0.8 * 1.25 : 0.8).amount, {
             kind: 'summon',
             from: this,
           });

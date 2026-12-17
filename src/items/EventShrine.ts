@@ -10,6 +10,7 @@
 import type { IInteractable, IWorld } from '../core/contracts';
 import { ITEM_BY_ID } from '../data/items';
 import { Palette } from '../renderer/Palette';
+import { canEvolveWeapon, evolveWeapon } from './WeaponEvolution';
 
 export type EventKind = 'spring' | 'altar' | 'cup' | 'forge';
 
@@ -167,6 +168,16 @@ export class EventShrine implements IInteractable {
     if (p.gold < FORGE_COST) {
       world.events.emit('ui:toast', { text: `金币不足（需要 ${FORGE_COST}）` });
       world.audio.play('deny');
+      return;
+    }
+    // 武器进化（第 8 批 B2）：已强化过 +10% 且等级 ≥ 4 时，再次锻造触发进化而非继续 +10%
+    if (canEvolveWeapon(world, weapon)) {
+      p.addGold(-FORGE_COST);
+      evolveWeapon(world, weapon);
+      world.fx.burst('levelup', this.x, this.y);
+      world.fx.ring(this.x, this.y, 18, Palette.yellow3, 0.3);
+      this.finish(world, 'levelup');
+      world.events.emit('ui:toast', { text: `武器进化：${weapon.name}！`, color: '#ffd24a' });
       return;
     }
     p.addGold(-FORGE_COST);

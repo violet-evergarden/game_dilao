@@ -54,7 +54,7 @@ import { WeaponSystem } from '../combat/WeaponSystem';
 import { BOSS_DEFS, ENEMY_DEFS } from '../data/enemies';
 import { WEAPON_DEFS } from '../data/weapons';
 import { generate } from '../dungeon/DungeonGenerator';
-import { spawnRoom } from '../dungeon/EnemySpawner';
+import { CHALLENGE_WAVES, spawnChallengeWave, spawnRoom } from '../dungeon/EnemySpawner';
 import { FogOfWar } from '../dungeon/FogOfWar';
 import { Ally } from '../entities/Ally';
 import { Boss } from '../entities/Boss';
@@ -140,6 +140,11 @@ export class World implements IWorld {
   private readonly projectilePool: Projectile[] = [];
   /** 当前上了锁的战斗房间 id */
   private readonly lockedRooms = new Set<number>();
+  // ---- 诅咒房 / 挑战房（第 8 批 G2） ----
+  private challengeRoomId = -1;
+  private challengeWave = 0;
+  /** 下一波挑战怪的倒计时（秒；0 = 尚未开始倒计时） */
+  private challengeNext = 0;
   /** 当前层 Boss 是否已击败 */
   bossDefeated = false;
 
@@ -197,6 +202,9 @@ export class World implements IWorld {
   loadFloor(floor: number, flags?: FloorFlags): void {
     this.floor = floor;
     this.bossDefeated = flags?.bossDefeated ?? false;
+    this.challengeRoomId = -1;
+    this.challengeWave = 0;
+    this.challengeNext = 0;
     this.clearEntities();
     this.dungeon = generate(this.seed, floor);
     this.fog = new FogOfWar(this.dungeon.width, this.dungeon.height);
@@ -205,7 +213,8 @@ export class World implements IWorld {
 
     // 事件房：从普通房间里按种子随机挑一间，不刷怪，中心放一个神龛（泉水 / 祭坛 / 圣杯 / 锻造台）
     const evRng = new RNG(hashInt(this.seed, floor * 977 + 13));
-    const normalRooms = this.dungeon.rooms.filter((r) => r.type === RoomType.Normal);
+    // 诅咒房 / 挑战房（带 motif）不参与事件房抽取
+    const normalRooms = this.dungeon.rooms.filter((r) => r.type === RoomType.Normal && !r.motif);
     const eventRoom = normalRooms.length > 0 ? evRng.pick(normalRooms) : null;
     const eventKind: EventKind = evRng.pick(['spring', 'altar', 'cup', 'forge'] as EventKind[]);
     const eventUid = eventRoom ? `${floor}-${eventRoom.id}-ev` : '';
@@ -218,7 +227,19 @@ export class World implements IWorld {
         this.fog.revealRoom(room);
       }
       // 战斗房间的怪物在生成地牢时就放好；只有玩家所在房间的怪物会更新（事件房没有怪物）
-      if (!room.cleared) spawnRoom(this, room);
+      if (!room.cleared) {
+        spawnRoom(this, room);
+        // 诅咒房（第 8 批 G2）：怪物生命 +25%、攻击 +1（planRoom 已把预算放大 1.4 倍）
+        if (room.motif === 'cursed') {
+          for (let i = 0; i < this.enemies.length; i++) {
+            const e = this.enemies[i];
+            if (e.roomId !== room.id) continue;
+            e.maxHp = Math.round(e.maxHp * 1.25);
+            e.hp = e.maxHp;
+            e.attack += 1;
+          }
+        }
+      }
 
       if (eventRoom && room.id === eventRoom.id) {
         const shrine = new EventShrine(this, eventUid, room.centerX, room.centerY, eventKind);
@@ -323,7 +344,7 @@ export class World implements IWorld {
     this.items.hooks.update(dt);
     for (let i = 0; i < this.pickups.length; i++) this.pickups[i].update(dt);
     this.updateInteractables(dt);
-    this.updateRooms();
+    this.updateRooms(dt);
     this.fog.update(this.dungeon, this.player.x, this.player.y);
     this.removeDead();
     this.camera.update(dt, this.player.x, this.player.y);
@@ -573,7 +594,7 @@ export class World implements IWorld {
   }
 
   /** 玩家进出房间时维护 currentRoom / active / visited；进入未清理的战斗房间时上锁，清场后解锁 */
-  private updateRooms(): void {
+  private updateRooms(dt = 0): void {
     const room = this.roomAt(this.player.x, this.player.y);
     if (room !== this.currentRoom) {
       if (this.currentRoom) this.currentRoom.active = false;
@@ -594,11 +615,29 @@ export class World implements IWorld {
           }
           this.audio.play('lock');
           this.events.emit('room:locked', { room });
+          // 第 8 批 G2：诅咒房 / 挑战房入场
+          if (room.motif === 'cursed') {
+            this.fx.ring(this.player.x, this.player.y, 26, '#b02c7a', 0.45);
+            this.events.emit('ui:toast', { text: '诅咒笼罩：怪物更强，清场奖励翻倍', color: '#e85aa8' });
+          } else if (room.motif === 'challenge') {
+            this.challengeRoomId = room.id;
+            this.challengeWave = 1;
+            this.challengeNext = 0;
+            spawnChallengeWave(this, room, 1);
+            this.fx.ring(this.player.x, this.player.y, 24, '#ffb066', 0.4);
+            this.events.emit('ui:toast', { text: `挑战开始：第 1/${CHALLENGE_WAVES} 波`, color: '#ffb066' });
+          }
           if (room.type === RoomType.Boss) {
             for (let i = 0; i < this.enemies.length; i++) {
               const e = this.enemies[i];
               if (e.boss && e.alive && e.roomId === room.id) {
                 this.events.emit('boss:spawn', { boss: e as IBoss });
+                // Boss 登场演出（第 8 批 B3）：金环 + 碎光 + 震屏 + 名字横幅
+                this.fx.ring(e.x, e.y, 34, '#ffd24a', 0.55);
+                this.fx.burst('crit', e.x, e.y);
+                this.events.emit('fx:shake', { amount: 2, duration: 0.25 });
+                const bd = (e as unknown as { bossDef?: { name: string } }).bossDef;
+                this.events.emit('ui:toast', { text: `首领 · ${bd?.name ?? e.def.name} 登场`, color: '#ffb0a0' });
                 break;
               }
             }
@@ -609,15 +648,42 @@ export class World implements IWorld {
 
     const cur = this.currentRoom;
     if (cur && !cur.cleared && this.roomIsCleared(cur)) {
-      cur.cleared = true;
-      this.lockedRooms.delete(cur.id);
-      this.dungeon.setRoomLocked(cur, false);
-      this.audio.play('door');
-      this.events.emit('room:cleared', { room: cur });
-      // 清场奖励：25% 几率掉落 1 个心
-      if ((cur.type === RoomType.Normal || cur.type === RoomType.Elite) && this.rng.chance(0.25)) {
-        const pt = this.dungeon.randomFloorPoint(cur, this.rng, 2) ?? { x: cur.centerX, y: cur.centerY };
-        this.spawnPickup('heart', pt.x, pt.y, 2);
+      // 挑战房（第 8 批 G2）：清空一波后稍作喘息再刷下一波，三波全清才算过关
+      if (cur.motif === 'challenge' && this.challengeRoomId === cur.id && this.challengeWave > 0 && this.challengeWave < CHALLENGE_WAVES) {
+        if (this.challengeNext <= 0) {
+          this.challengeNext = 0.9;
+          this.events.emit('ui:toast', { text: `挑战 · 第 ${this.challengeWave + 1}/${CHALLENGE_WAVES} 波即将来袭`, color: '#ffb066' });
+          this.audio.play('warn');
+        } else {
+          this.challengeNext -= dt;
+          if (this.challengeNext <= 0) {
+            this.challengeWave++;
+            spawnChallengeWave(this, cur, this.challengeWave);
+          }
+        }
+      } else {
+        cur.cleared = true;
+        this.lockedRooms.delete(cur.id);
+        this.dungeon.setRoomLocked(cur, false);
+        this.audio.play('door');
+        this.events.emit('room:cleared', { room: cur });
+        // 清场奖励：25% 几率掉落 1 个心
+        if ((cur.type === RoomType.Normal || cur.type === RoomType.Elite) && this.rng.chance(0.25)) {
+          const pt = this.dungeon.randomFloorPoint(cur, this.rng, 2) ?? { x: cur.centerX, y: cur.centerY };
+          this.spawnPickup('heart', pt.x, pt.y, 2);
+        }
+        // 诅咒房 / 挑战房奖励（第 8 批 G2）：必掉一件装备 + 一堆金币
+        if (cur.motif === 'cursed' || cur.motif === 'challenge') {
+          const pt = this.dungeon.randomFloorPoint(cur, this.rng, 2) ?? { x: cur.centerX, y: cur.centerY };
+          const eq = this.loot.rollEquipment(this.floor);
+          this.dropEquipment(eq, pt.x, pt.y);
+          this.spawnPickup('gold', pt.x + 14, pt.y + 6, cur.motif === 'cursed' ? 35 : 30);
+          this.fx.ring(pt.x, pt.y, 22, '#ffd24a', 0.4);
+          this.events.emit('ui:toast', {
+            text: cur.motif === 'cursed' ? '诅咒解除：奖励已掉落' : '挑战完成：奖励已掉落',
+            color: '#ffd24a',
+          });
+        }
       }
     }
   }

@@ -74,6 +74,14 @@ const NOVA_MAX_RANGE = 200;
 const NOVA_SPEED = 170;
 const NOVA_MIN_BURN = 3;
 const NOVA_MAX_BURN = 6;
+// ---- 震地斩（大剑技能，第 8 批 B1） ----
+const QUAKE_MIN_RADIUS = 44;
+const QUAKE_MAX_RADIUS = 82;
+const QUAKE_MIN_MULT = 1.6;
+const QUAKE_MAX_MULT = 3.2;
+const QUAKE_MIN_KNOCK = 180;
+const QUAKE_MAX_KNOCK = 300;
+const QUAKE_FULL_STUN = 0.7;
 
 const SPREAD_STEP = 0.14; // 多发子弹之间的夹角（弧度，约 8°）
 const MUZZLE_OFFSET = 9;
@@ -165,6 +173,14 @@ export class WeaponSystem implements IWeaponSystem {
       poisonTime: 0,
     };
     this.world.items.hooks.attack(info);
+    // 武器进化通用加成（第 8 批 B2）：基础伤害 +15%；弓多穿透 1、法杖普攻多发 1 枚、火焰灼烧 +1 秒
+    const weapon = this.world.player.weapon;
+    if (weapon && weapon.mods.evolved) {
+      info.damageMult *= 1.15;
+      if (def.kind === 'bow') info.pierce += 1;
+      else if (def.kind === 'staff') info.extraProjectiles += 1;
+      else if (def.kind === 'fire') info.burnTime += 1;
+    }
     return info;
   }
 
@@ -178,6 +194,9 @@ export class WeaponSystem implements IWeaponSystem {
     switch (kind) {
       case 'longsword':
         this.castWhirlwind(chargeSec);
+        break;
+      case 'greatsword':
+        this.castQuake(chargeSec);
         break;
       case 'bow':
         this.castArrowVolley(chargeSec);
@@ -213,31 +232,37 @@ export class WeaponSystem implements IWeaponSystem {
     const info = this.skillInfo('shortsword', mult);
     const sx = player.x + Math.cos(angle) * 12;
     const sy = player.y + Math.sin(angle) * 12;
-    const roll = world.damage.rollPlayerDamage(info.damageMult, info.critBonus);
-
-    world.spawnProjectile({
-      x: sx,
-      y: sy,
-      angle,
-      speed: WAVE_SPEED,
-      owner: 'player',
-      damage: roll.amount,
-      sprite: 'proj_wave',
-      radius,
-      life: range / WAVE_SPEED,
-      pierce: 99, // 穿透路径上的所有敌人
-      crit: roll.crit,
-      knockback,
-      armorPen: 0.25,
-      from: player,
-      burnDps: info.burnDps,
-      burnTime: info.burnTime,
-      slowPct: info.slowPct,
-      slowTime: info.slowTime,
-      poisonDps: info.poisonDps,
-      poisonTime: info.poisonTime,
-      scale: 2 + Math.round(r * 2), // 2～4 倍：蓄力越久剑气越大
-    });
+    // 进化「裂空刃」（第 8 批 B2）：主剑气之外再向两侧各分出一道稍小的剑气
+    const evolved = !!(player.weapon && player.weapon.mods.evolved);
+    const offsets: number[] = evolved ? [0, -0.2, 0.2] : [0];
+    for (let k = 0; k < offsets.length; k++) {
+      const isSide = offsets[k] !== 0;
+      const ang = angle + offsets[k];
+      const roll = world.damage.rollPlayerDamage(info.damageMult * (isSide ? 0.75 : 1), info.critBonus);
+      world.spawnProjectile({
+        x: player.x + Math.cos(ang) * 12,
+        y: player.y + Math.sin(ang) * 12,
+        angle: ang,
+        speed: WAVE_SPEED,
+        owner: 'player',
+        damage: roll.amount,
+        sprite: 'proj_wave',
+        radius: isSide ? Math.max(4, radius - 2) : radius,
+        life: (isSide ? range * 0.82 : range) / WAVE_SPEED,
+        pierce: 99, // 穿透路径上的所有敌人
+        crit: roll.crit,
+        knockback,
+        armorPen: 0.25,
+        from: player,
+        burnDps: info.burnDps,
+        burnTime: info.burnTime,
+        slowPct: info.slowPct,
+        slowTime: info.slowTime,
+        poisonDps: info.poisonDps,
+        poisonTime: info.poisonTime,
+        scale: isSide ? 2 + Math.round(r) : 2 + Math.round(r * 2), // 2～4 倍：蓄力越久剑气越大
+      });
+    }
 
     // 释放演出：刀光 + 剑尖闪光 + 扩散环
     world.fx.slash(player.x, player.y, angle, 26 + 14 * r, 1.3, color);
@@ -253,9 +278,11 @@ export class WeaponSystem implements IWeaponSystem {
     const world = this.world;
     const player = world.player;
     const r = clamp01(chargeSec / SWORD_WAVE_MAX_CHARGE);
-    const radius = WHIRL_MIN_RADIUS + (WHIRL_MAX_RADIUS - WHIRL_MIN_RADIUS) * r;
+    // 进化「裁决」（第 8 批 B2）：范围 +25%、击退 ×1.5、蓄满眩晕延长到 1 秒
+    const evolved = !!(player.weapon && player.weapon.mods.evolved);
+    const radius = (WHIRL_MIN_RADIUS + (WHIRL_MAX_RADIUS - WHIRL_MIN_RADIUS) * r) * (evolved ? 1.25 : 1);
     const mult = WHIRL_MIN_MULT + (WHIRL_MAX_MULT - WHIRL_MIN_MULT) * r;
-    const knockback = WHIRL_MIN_KNOCKBACK + (WHIRL_MAX_KNOCKBACK - WHIRL_MIN_KNOCKBACK) * r;
+    const knockback = (WHIRL_MIN_KNOCKBACK + (WHIRL_MAX_KNOCKBACK - WHIRL_MIN_KNOCKBACK) * r) * (evolved ? 1.5 : 1);
     const full = r >= 0.999;
     const color = full ? '#ffd24a' : '#ffe9a0';
     const info = this.skillInfo('longsword', mult);
@@ -282,7 +309,7 @@ export class WeaponSystem implements IWeaponSystem {
         knockY: ny * knockback,
       });
       applyHitStatuses(world, e, info);
-      if (full) world.combat.applyStatus(e, 'stun', 1, WHIRL_FULL_STUN);
+      if (full) world.combat.applyStatus(e, 'stun', 1, evolved ? 1.0 : WHIRL_FULL_STUN);
       world.fx.ring(e.x, e.y, 9, color, 0.14);
       if (roll.crit) world.fx.burst('crit', e.x, e.y);
     }
@@ -309,7 +336,8 @@ export class WeaponSystem implements IWeaponSystem {
     const full = r >= 0.999;
     const aim = player.aimAngle;
     const info = this.skillInfo('bow', mult);
-    const count = Math.round(VOLLEY_MIN_ARROWS + (VOLLEY_MAX_ARROWS - VOLLEY_MIN_ARROWS) * r) + Math.max(0, info.extraProjectiles);
+    const evolved = !!(player.weapon && player.weapon.mods.evolved);
+    const count = Math.round(VOLLEY_MIN_ARROWS + (VOLLEY_MAX_ARROWS - VOLLEY_MIN_ARROWS) * r) + Math.max(0, info.extraProjectiles) + (evolved ? 2 : 0);
     const life = range / VOLLEY_SPEED;
     const mx = player.x + Math.cos(aim) * MUZZLE_OFFSET;
     const my = player.y + Math.sin(aim) * MUZZLE_OFFSET;
@@ -331,7 +359,7 @@ export class WeaponSystem implements IWeaponSystem {
         sprite: 'proj_arrow',
         radius: 2,
         life,
-        pierce: 1 + info.pierce,
+        pierce: 1 + info.pierce + (evolved ? 1 : 0),
         crit: roll.crit,
         knockback: 70,
         burnDps: info.burnDps,
@@ -360,7 +388,8 @@ export class WeaponSystem implements IWeaponSystem {
     const full = r >= 0.999;
     const aim = player.aimAngle;
     const info = this.skillInfo('staff', mult);
-    const count = Math.round(BOLT_MIN_COUNT + (BOLT_MAX_COUNT - BOLT_MIN_COUNT) * r) + Math.max(0, info.extraProjectiles);
+    const evolved = !!(player.weapon && player.weapon.mods.evolved);
+    const count = Math.round(BOLT_MIN_COUNT + (BOLT_MAX_COUNT - BOLT_MIN_COUNT) * r) + Math.max(0, info.extraProjectiles) + (evolved ? 2 : 0);
 
     for (let i = 0; i < count; i++) {
       // 从瞄准方向开始绕一圈散开，再各自拐向附近的敌人
@@ -380,6 +409,7 @@ export class WeaponSystem implements IWeaponSystem {
         life: BOLT_LIFE,
         pierce: info.pierce,
         homing: BOLT_HOMING,
+        aoeRadius: evolved ? 14 : 0,
         crit: roll.crit,
         knockback: 35,
         burnDps: info.burnDps,
@@ -406,13 +436,15 @@ export class WeaponSystem implements IWeaponSystem {
     const player = world.player;
     const r = clamp01(chargeSec / SWORD_WAVE_MAX_CHARGE);
     const mult = NOVA_MIN_MULT + (NOVA_MAX_MULT - NOVA_MIN_MULT) * r;
-    const aoe = NOVA_MIN_AOE + (NOVA_MAX_AOE - NOVA_MIN_AOE) * r;
+    // 进化「日珥」（第 8 批 B2）：爆炸范围 +20%、灼烧延长 2 秒
+    const evolved = !!(player.weapon && player.weapon.mods.evolved);
+    const aoe = (NOVA_MIN_AOE + (NOVA_MAX_AOE - NOVA_MIN_AOE) * r) * (evolved ? 1.2 : 1);
     const range = NOVA_MIN_RANGE + (NOVA_MAX_RANGE - NOVA_MIN_RANGE) * r;
     const full = r >= 0.999;
     const aim = player.aimAngle;
     const info = this.skillInfo('fire', mult);
     info.burnDps = Math.max(info.burnDps, NOVA_MIN_BURN + (NOVA_MAX_BURN - NOVA_MIN_BURN) * r);
-    info.burnTime = Math.max(info.burnTime, 3 + r);
+    info.burnTime = Math.max(info.burnTime, 3 + r) + (evolved ? 2 : 0);
     const roll = world.damage.rollPlayerDamage(info.damageMult, info.critBonus);
     const sx = player.x + Math.cos(aim) * 14;
     const sy = player.y + Math.sin(aim) * 14;
@@ -446,6 +478,55 @@ export class WeaponSystem implements IWeaponSystem {
     if (full) world.audio.play('explosion');
     if (full) world.events.emit('fx:shake', { amount: 2, duration: 0.12 });
     world.events.emit('player:attack', { weapon: 'fire' });
+  }
+
+  /** 震地斩（大剑）：蓄力重砸地面，对周围一圈敌人造成伤害与强击退；蓄满附带眩晕。进化「碎地者」范围 +20%、眩晕更长 */
+  private castQuake(chargeSec: number): void {
+    const world = this.world;
+    const player = world.player;
+    const r = clamp01(chargeSec / SWORD_WAVE_MAX_CHARGE);
+    const evolved = !!(player.weapon && player.weapon.mods.evolved);
+    const radius = (QUAKE_MIN_RADIUS + (QUAKE_MAX_RADIUS - QUAKE_MIN_RADIUS) * r) * (evolved ? 1.2 : 1);
+    const mult = QUAKE_MIN_MULT + (QUAKE_MAX_MULT - QUAKE_MIN_MULT) * r;
+    const knockback = QUAKE_MIN_KNOCK + (QUAKE_MAX_KNOCK - QUAKE_MIN_KNOCK) * r;
+    const full = r >= 0.999;
+    const color = full ? '#ffd24a' : '#ffb066';
+    const info = this.skillInfo('greatsword', mult);
+    const enemies = world.enemies;
+
+    for (let i = 0; i < enemies.length; i++) {
+      const e = enemies[i];
+      if (!e.alive || e.state === 'dead') continue;
+      const dx = e.x - player.x;
+      const dy = e.y - player.y;
+      const d2 = dx * dx + dy * dy;
+      const reach = radius + Math.max(e.hw, e.hh);
+      if (d2 > reach * reach) continue;
+      if (!world.collision.lineOfSight(player.x, player.y, e.x, e.y)) continue;
+      const d = Math.sqrt(d2) || 1;
+      const nx = d2 < 1e-6 ? Math.cos(player.aimAngle) : dx / d;
+      const ny = d2 < 1e-6 ? Math.sin(player.aimAngle) : dy / d;
+      const roll = world.damage.rollPlayerDamage(info.damageMult, info.critBonus);
+      world.damage.damageEnemy(e, roll.amount, {
+        kind: 'melee',
+        from: player,
+        crit: roll.crit,
+        knockX: nx * knockback,
+        knockY: ny * knockback,
+      });
+      applyHitStatuses(world, e, info);
+      if (full) world.combat.applyStatus(e, 'stun', 1, evolved ? QUAKE_FULL_STUN + 0.3 : QUAKE_FULL_STUN);
+      world.fx.ring(e.x, e.y, 9, color, 0.14);
+    }
+
+    world.fx.ring(player.x, player.y, radius, color, 0.28);
+    world.fx.ring(player.x, player.y, Math.round(radius * 0.55), full ? '#fff0a0' : '#ffe9a0', 0.2);
+    world.fx.burst(full ? 'crit' : 'dust', player.x, player.y + player.hh);
+    world.fx.burst(full ? 'explosion' : 'spark', player.x + Math.cos(player.aimAngle) * 14, player.y + Math.sin(player.aimAngle) * 14);
+    world.audio.play('slam');
+    world.audio.play('wave');
+    world.events.emit('fx:shake', { amount: full ? 3 : 1.5, duration: full ? 0.18 : 0.1 });
+    world.events.emit('player:attack', { weapon: 'greatsword' });
   }
 
   /** 技能参数：在武器基础攻击参数上覆盖伤害倍率 */
@@ -516,7 +597,7 @@ export class WeaponSystem implements IWeaponSystem {
     const enemies = world.enemies;
     const reach = def.range;
     const halfArc = def.arc / 2;
-    const heavy = def.kind === 'longsword';
+    const heavy = def.kind === 'longsword' || def.kind === 'greatsword';
     let hits = 0;
 
     for (let i = 0; i < enemies.length; i++) {

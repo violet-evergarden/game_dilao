@@ -278,7 +278,8 @@ describe('ItemSystem 道具与属性重算', () => {
     expect(s.luck).toBe(1 + 2);
     expect(s.pickupRange).toBe(26 + 40);
     expect(s.lifesteal).toBeCloseTo(0.05 + 0.04);
-    expect(s.goldBonus).toBeCloseTo(0.1 + 0.5);
+    // greedy_hand(+50%) + clover(金币 +25%) 同带 gold 标签 → 财富共鸣额外 +25%（第 8 批 G3）
+    expect(s.goldBonus).toBeCloseTo(0.1 + 0.5 + 0.25);
     expect(s.xpBonus).toBeCloseTo(0.2);
     expect(s.regen).toBeCloseTo(0.1 + 0.2);
   });

@@ -6,6 +6,7 @@
  * 菜单类界面是即时模式：输入处理与绘制都在 render() 里完成。
  */
 import { FIXED_DT, LOGICAL_H, LOGICAL_W, MAX_FLOORS, RoomType } from './contracts';
+import { effectiveQuality, nextAutoLevel, setAutoLevel } from './quality';
 import { GameLoop } from './GameLoop';
 import { InputManager } from './InputManager';
 import { World } from './World';
@@ -124,7 +125,7 @@ export class Game {
     ev.on('player:died', () => {
       this.deathTimer = 1.2;
     });
-    ev.on('room:locked', (e) => this.world.audio.music(e.room.type === RoomType.Boss ? 'boss' : 'combat'));
+    ev.on('room:locked', (e) => this.world.audio.music(e.room.type === RoomType.Boss ? 'boss' : e.room.type === RoomType.Elite ? 'elite' : 'combat'));
     ev.on('room:cleared', (e) => {
       if (e.room.type !== RoomType.Boss) this.world.audio.music('explore');
     });
@@ -222,8 +223,9 @@ export class Game {
     } else if (this.world.state === 'inventory') {
       this.world.state = 'playing';
     } else if (this.world.state === 'shop') {
-      // 离开商店时存档，把已售出的货架状态记下来
+      // 离开商店时存档，把已售出的货架状态记下来；音乐切回探索曲
       this.world.state = 'playing';
+      this.world.audio.music('explore');
       this.save();
     }
   }
@@ -298,7 +300,41 @@ export class Game {
     this.input.setUiMode(ui);
   }
 
+  private perfAcc = 0;
+  private perfFrames = 0;
+  private avgFps = 60;
+
+  /** 自动降级（第 8 批 F5）：每 120 帧统计一次平均帧率，低于 45fps 时自动档位降一级（高 → 中 → 低） */
+  private trackPerf(dt: number): void {
+    this.perfAcc += dt;
+    this.perfFrames++;
+    if (this.perfFrames < 120) return;
+    const avg = this.perfAcc / this.perfFrames;
+    this.perfAcc = 0;
+    this.perfFrames = 0;
+    const fps = avg > 0 ? 1 / avg : 60;
+    this.avgFps = Math.round(fps * 10) / 10;
+    if ((this.world.settings.quality ?? 'auto') !== 'auto') return;
+    const cur = effectiveQuality(this.world.settings);
+    const next = nextAutoLevel(cur, fps);
+    if (next !== cur) {
+      setAutoLevel(next);
+      this.world.events.emit('ui:toast', { text: `性能不足：特效强度已自动降为「${next === 'low' ? '低' : '中'}」`, color: '#ffb066' });
+    }
+  }
+
+  /** 当前生效的特效强度档位（e2e / 调试用） */
+  get qualityLevel(): string {
+    return effectiveQuality(this.world.settings);
+  }
+
+  /** 最近一次统计的平均帧率（e2e / 调试用） */
+  get avgFrameFps(): number {
+    return this.avgFps;
+  }
+
   private update(dt: number): void {
+    if (this.world.state === 'playing' && !this.overlay) this.trackPerf(dt);
     if (!this.polled) {
       // 每帧开始：同步 UI 模式并汇总输入，然后让 HUD 处理本帧的按键边沿（必须在逻辑步消费边沿之前）
       this.syncInputMode();
@@ -357,6 +393,7 @@ export class Game {
     if (this.pendingShop) {
       this.pendingShop = false;
       w.state = 'shop';
+      w.audio.music('shop');
       this.shopUI.onShow();
       return;
     }

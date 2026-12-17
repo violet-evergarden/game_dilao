@@ -16,6 +16,7 @@ import { hurtFlashColor, hurtRing, invulnBlinkAlpha, PLAYER_HURT_FLASH } from '.
 import { paintRoomMotifs } from './roomDecor';
 import { pickFloorVariant } from './sprites/tileSprites';
 import { floorTheme, motifTint, roomAmbient, sampleDust } from './floorTheme';
+import { capsFor, effectiveQuality } from '../core/quality';
 import type { DustSample } from './floorTheme';
 
 /** 装饰编号 1..10 对应的精灵 key（编号 20 是火把，单独处理）。 */
@@ -309,9 +310,10 @@ export class Renderer implements IRenderer {
     lc.fillRect(0, 0, LIGHT_W, LIGHT_H);
     lc.globalCompositeOperation = 'destination-out';
 
+    const glowCap = capsFor(effectiveQuality(world.settings)).glows;
     const addGlow = (sx: number, sy: number, radius: number, color: string, alpha: number): void => {
       if (sx + radius < 0 || sy + radius < 0 || sx - radius > LOGICAL_W || sy - radius > LOGICAL_H) return;
-      if (glows.length >= 40) return;
+      if (glows.length >= glowCap) return;
       glows.push({ x: sx, y: sy, r: radius, color, alpha });
     };
     const cut = (sx: number, sy: number, radius: number, strength: number): void => {
@@ -463,7 +465,8 @@ export class Renderer implements IRenderer {
     const t = world.time.elapsed;
     const prev = ctx.globalAlpha;
     const s = this.dustScratch;
-    for (let i = 0; i < d.count; i++) {
+    const n = Math.min(d.count, capsFor(effectiveQuality(world.settings)).dust);
+    for (let i = 0; i < n; i++) {
       sampleDust(th, i, t, s);
       ctx.fillStyle = d.colors[s.c];
       ctx.globalAlpha = s.a;
@@ -1026,8 +1029,8 @@ export class Renderer implements IRenderer {
     if (pose.behind === frontPass) return;
     const sprites = world.sprites;
     const ctx = this.ctx;
-    if (pose.swinging && (pose.kind === 'shortsword' || pose.kind === 'longsword')) {
-      const trailColor = pose.kind === 'longsword' ? '#ffe9a0' : '#b9dcff';
+    if (pose.swinging && (pose.kind === 'shortsword' || pose.kind === 'longsword' || pose.kind === 'greatsword')) {
+      const trailColor = pose.kind === 'longsword' || pose.kind === 'greatsword' ? '#ffe9a0' : '#b9dcff';
       sprites.draw(ctx, pose.key, pose.gripX, pose.gripY, { rotation: pose.rotation - 0.5, alpha: 0.45, flash: trailColor });
       sprites.draw(ctx, pose.key, pose.gripX, pose.gripY, { rotation: pose.rotation - 1.0, alpha: 0.22, flash: trailColor });
     }

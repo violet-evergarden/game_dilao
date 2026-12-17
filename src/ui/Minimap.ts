@@ -84,6 +84,9 @@ interface RoomMark {
 /** 已探索房间的类型标记（事件房优先于普通房间；普通/精英按是否已清理区分图标与底色） */
 function markOf(room: IRoom, eventRoomId: number): RoomMark {
   if (room.id === eventRoomId) return { kind: 'event', fill: FILL.event, ink: INK };
+  // 特殊房间修饰（第 8 批 G2）：诅咒房（紫底骷髅）/ 挑战房（橙红底星爆），颜色与普通战斗 / 精英区分
+  if (room.motif === 'cursed') return { kind: 'boss', fill: '#5b1d6e', ink: LIGHT_INK };
+  if (room.motif === 'challenge') return { kind: 'elite', fill: '#a14a1f', ink: INK };
   switch (room.type) {
     case RoomType.Start:
       return { kind: 'start', fill: FILL.start, ink: INK };

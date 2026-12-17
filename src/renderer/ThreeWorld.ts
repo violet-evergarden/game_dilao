@@ -27,6 +27,7 @@ import { ELITE_RING_COLOR, ELITE_SCALE, eliteRingRadius, eliteTint, hurtFlashCol
 import { playerGearRects } from './playerGear';
 import { pickFloorVariant } from './sprites/tileSprites';
 import { floorTheme, sampleDust } from './floorTheme';
+import { capsFor, effectiveQuality } from '../core/quality';
 import type { DustSample } from './floorTheme';
 import type { GlowLight } from './Renderer';
 
@@ -696,7 +697,7 @@ export class ThreeWorld implements FxSink {
       }
       this.lightTex.needsUpdate = true;
     }
-    this.updateDust(world.time.elapsed, world.floor);
+    this.updateDust(world.time.elapsed, world.floor, capsFor(effectiveQuality(world.settings)).dust);
 
     // 暖色 / 魔法辉光（画在光照层之上）
     if (glows) {
@@ -1052,8 +1053,8 @@ export class ThreeWorld implements FxSink {
     const baseZ = 20 + ry * 0.01;
     // 朝上时画在人物身后（不再糊在脸上），其余时候在人物身前
     const z = pose.behind ? baseZ - 0.25 : baseZ + 0.5;
-    if (pose.swinging && (pose.kind === 'shortsword' || pose.kind === 'longsword')) {
-      const trailColor = pose.kind === 'longsword' ? '#ffe9a0' : '#b9dcff';
+    if (pose.swinging && (pose.kind === 'shortsword' || pose.kind === 'longsword' || pose.kind === 'greatsword')) {
+      const trailColor = pose.kind === 'longsword' || pose.kind === 'greatsword' ? '#ffe9a0' : '#b9dcff';
       this.drawSprite(pose.key, pose.gripX, pose.gripY, { rotation: pose.rotation - 0.5, alpha: 0.45, flash: trailColor, z: z - 0.01 });
       this.drawSprite(pose.key, pose.gripX, pose.gripY, { rotation: pose.rotation - 1.0, alpha: 0.22, flash: trailColor, z: z - 0.02 });
     }
@@ -1129,7 +1130,7 @@ export class ThreeWorld implements FxSink {
   /** 环境粒子（第 8 批 V3）：按楼层主题取色与运动（与 Renderer.drawDust 共用 floorTheme.sampleDust） */
   private readonly dustScratch: DustSample = { x: 0, y: 0, a: 0, c: 0 };
 
-  private updateDust(t: number, floor: number): void {
+  private updateDust(t: number, floor: number, dustCap = 22): void {
     const dust = this.dust;
     const pos = this.dustPos;
     const col = this.dustCol;
@@ -1139,7 +1140,8 @@ export class ThreeWorld implements FxSink {
     const s = this.dustScratch;
     // 先把缓冲清零：各主题粒子数不同（16～22），未用到的顶点保持透明
     for (let i = 0; i < DUST_COUNT * 3; i++) col[i] = 0;
-    for (let i = 0; i < d.count && i < DUST_COUNT; i++) {
+    const n = Math.min(d.count, dustCap, DUST_COUNT);
+    for (let i = 0; i < n; i++) {
       sampleDust(th, i, t, s);
       const c = linearColor(d.colors[s.c]);
       pos[i * 3] = s.x - LOGICAL_W / 2;

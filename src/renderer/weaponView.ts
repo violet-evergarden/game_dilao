@@ -16,7 +16,7 @@ const GRIP_DIST = 10;
 /** 握柄在右手侧的偏移 */
 const HAND_SIDE = 2;
 /** 副手沿武器轴向握柄后方的距离（0 = 单手武器） */
-const OFFHAND_BACK: Record<string, number> = { shortsword: 0, longsword: 6, bow: 6, staff: 6, fire: 6 };
+const OFFHAND_BACK: Record<string, number> = { shortsword: 0, longsword: 6, greatsword: 6, bow: 6, staff: 6, fire: 6 };
 
 /** 4×4 手部像素（0 深色描边，n 亮肤色，M 暗肤色） */
 export const HAND_PATTERN: readonly string[] = ['.00.', '0nM0', '0Mn0', '.00.'];

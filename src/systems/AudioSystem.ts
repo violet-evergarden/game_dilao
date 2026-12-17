@@ -60,6 +60,20 @@ const TRACKS: Record<Exclude<MusicTrack, 'none'>, TrackDef> = {
     bassWave: 'sawtooth',
     leadWave: 'square',
   },
+  elite: {
+    bpm: 140,
+    bass: [41, 0, 41, 0, 45, 0, 41, 0, 43, 0, 43, 0, 46, 0, 45, 0],
+    lead: [65, 0, 68, 0, 72, 0, 68, 0, 65, 0, 68, 0, 73, 0, 72, 0, 70, 0, 74, 0, 77, 0, 74, 0, 70, 0, 74, 0, 77, 0, 79, 0],
+    bassWave: 'sawtooth',
+    leadWave: 'square',
+  },
+  shop: {
+    bpm: 96,
+    bass: [43, 0, 0, 0, 47, 0, 0, 0, 50, 0, 0, 0, 45, 0, 0, 0],
+    lead: [71, 0, 74, 0, 67, 0, 0, 0, 71, 0, 76, 0, 72, 0, 0, 0, 69, 0, 72, 0, 76, 0, 0, 0, 74, 0, 71, 0, 69, 0, 0, 0],
+    bassWave: 'triangle',
+    leadWave: 'triangle',
+  },
   boss: {
     bpm: 150,
     bass: [36, 36, 0, 36, 39, 0, 36, 0, 41, 41, 0, 41, 43, 0, 42, 0],

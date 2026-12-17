@@ -55,6 +55,8 @@ export class Room implements IRoom {
   cleared: boolean;
   visited: boolean;
   active: boolean;
+  /** 特殊房间修饰（G2：诅咒房 / 挑战房；由生成器按种子确定性分配） */
+  motif?: IRoom['motif'];
 
   private _layout: string;
 

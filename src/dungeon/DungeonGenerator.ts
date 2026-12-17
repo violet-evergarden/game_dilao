@@ -791,6 +791,20 @@ function validateGenerated(d: Dungeon, floor: number): boolean {
 // 单次尝试
 // ------------------------------------------------------------
 
+/**
+ * 特殊房间修饰（第 8 批 G2）：从普通房（深度 ≥ 2）里按独立种子确定性选出 1 间诅咒房；
+ * 普通房至少 5 间时再选 1 间挑战房。使用独立 RNG，不影响其它生成步骤的随机序列。
+ */
+function assignMotifs(rooms: Room[], seed: number, floor: number): void {
+  const rng = new RNG(hashInt(hashInt(seed, floor), 0x3a7e));
+  const cands = rooms.filter((r) => (r.type as number) === ROOM_TYPE.Normal && r.depth >= 2);
+  if (cands.length < 3) return;
+  const cursed = rng.pick(cands);
+  cursed.motif = 'cursed';
+  const rest = cands.filter((r) => r !== cursed);
+  if (rest.length >= 3) rng.pick(rest).motif = 'challenge';
+}
+
 function tryGenerate(seed: number, floor: number, attempt: number): Dungeon {
   const attemptSeed = hashInt(hashInt(seed, floor), attempt);
   const rng = new RNG(attemptSeed);
@@ -853,6 +867,8 @@ function tryGenerate(seed: number, floor: number, attempt: number): Dungeon {
 
   // 步骤 8：装饰与火把
   decorate(map, rooms, corridors, attemptSeed);
+  // 第 8 批 G2：普通房修饰（诅咒房 1 间；普通房足够多时再选 1 间挑战房）
+  assignMotifs(rooms, seed, floor);
 
   return new Dungeon(seed, floor, map, rooms, corridors);
 }
@@ -942,6 +958,7 @@ function createFallback(seed: number, floor: number): Dungeon {
   }
   decorate(map, rooms, corridors, fallbackSeed);
 
+  assignMotifs(rooms, seed, floor);
   return new Dungeon(seed, floor, map, rooms, corridors);
 }
 

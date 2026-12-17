@@ -20,9 +20,10 @@ import type {
 } from '../core/contracts';
 import { distSq } from '../core/math';
 import { ITEM_BY_ID } from '../data/items';
+import { EQUIPMENT_SETS, countEquippedSet } from '../data/equipment';
 import { ITEM_HOOKS, attachItemEffectListeners } from './ItemEffects';
 
-type ModSum = Record<keyof StatMods, number>;
+type ModSum = Record<Exclude<keyof StatMods, 'evolved'>, number>;
 
 /** 流派共鸣：某标签的道具总层数达到要求时激活的额外加成 */
 export interface ResonanceDef {
@@ -40,7 +41,69 @@ export const RESONANCES: ResonanceDef[] = [
   { id: 'haste', name: '疾风共鸣', tag: 'haste', need: 2, desc: '攻击速度额外 +8%' },
   { id: 'guard', name: '守护共鸣', tag: 'guard', need: 2, desc: '防御力额外 +2' },
   { id: 'crit', name: '锐眼共鸣', tag: 'crit', need: 3, desc: '暴击率额外 +5%' },
+  // 第 8 批 G3：补齐五个流派共鸣，让 storm / poison / summon / gold / swift 标签也有组合回报
+  { id: 'storm', name: '雷霆共鸣', tag: 'storm', need: 2, desc: '每第 4 次命中触发连锁闪电（攻击 40%）' },
+  { id: 'poison', name: '剧毒共鸣', tag: 'poison', need: 2, desc: '中毒层数上限 +2，毒伤 +30%' },
+  { id: 'summon', name: '召唤共鸣', tag: 'summon', need: 2, desc: '召唤物伤害 +25%' },
+  { id: 'gold', name: '财富共鸣', tag: 'gold', need: 2, desc: '金币获取额外 +25%' },
+  { id: 'swift', name: '迅捷共鸣', tag: 'swift', need: 2, desc: '移动速度 +8%，闪避冷却 −20%' },
 ];
+
+/** 道具组合（第 8 批 G3）：同时持有两件指定道具时激活的额外效果 */
+export interface ItemComboDef {
+  id: string;
+  name: string;
+  a: string;
+  b: string;
+  desc: string;
+}
+
+export const ITEM_COMBOS: ItemComboDef[] = [
+  { id: 'barrage', name: '弹幕大师', a: 'twin_rune', b: 'pierce_arrow', desc: '每次攻击额外 +1 发且穿透 +1' },
+  { id: 'permafrost', name: '永冻之心', a: 'frost_rune', b: 'frozen_heart', desc: '减速效果额外 +10%，减速延长 0.5 秒' },
+  { id: 'thunder_eye', name: '雷霆之眼', a: 'thunder_stone', b: 'storm_eye', desc: '命中时有 25% 概率引落连锁闪电（攻击 50%）' },
+  { id: 'blood_frenzy', name: '嗜血狂徒', a: 'vampire_fang', b: 'berserk_mark', desc: '暴击时额外回复 1 点生命' },
+  { id: 'iron_bulwark', name: '钢铁壁垒', a: 'thorn_armor', b: 'guardian_shield', desc: '防御力 +2' },
+  { id: 'giant_flame', name: '巨人烈焰', a: 'giant_soul', b: 'fire_core', desc: '最大生命 +2，灼烧伤害 +20%' },
+];
+
+/** 当前激活的道具组合（纯函数，背包 / 提示共用） */
+export function getActiveCombos(items: readonly ItemStack[]): ItemComboDef[] {
+  const out: ItemComboDef[] = [];
+  for (let k = 0; k < ITEM_COMBOS.length; k++) {
+    const c = ITEM_COMBOS[k];
+    let hasA = false;
+    let hasB = false;
+    for (let i = 0; i < items.length; i++) {
+      if (items[i].count <= 0) continue;
+      if (items[i].id === c.a) hasA = true;
+      else if (items[i].id === c.b) hasB = true;
+    }
+    if (hasA && hasB) out.push(c);
+  }
+  return out;
+}
+
+function comboActive(items: readonly ItemStack[], id: string): boolean {
+  for (let k = 0; k < ITEM_COMBOS.length; k++) {
+    const c = ITEM_COMBOS[k];
+    if (c.id !== id) continue;
+    let hasA = false;
+    let hasB = false;
+    for (let i = 0; i < items.length; i++) {
+      if (items[i].count <= 0) continue;
+      if (items[i].id === c.a) hasA = true;
+      else if (items[i].id === c.b) hasB = true;
+    }
+    return hasA && hasB;
+  }
+  return false;
+}
+
+/** 某个流派共鸣当前是否激活（供战斗 / 召唤物 / 状态系统查询，不依赖具体实现类） */
+export function hasResonance(world: IWorld, id: string): boolean {
+  return getActiveResonances(world.items.items).some((r) => r.id === id);
+}
 
 /** 统计拥有道具在某个标签上的总层数 */
 export function tagCount(items: readonly ItemStack[], tag: ItemTag): number {
@@ -70,6 +133,8 @@ export class ItemSystem implements IItemSystem {
   private lastRoom: IRoom | null = null;
   /** dealtDamage / kill 派发防递归标记 */
   private dispatching = false;
+  /** 雷霆共鸣的命中计数（每满 4 次触发连锁闪电；新开一局清零） */
+  private stormHits = 0;
 
   constructor(private readonly world: IWorld) {
     attachItemEffectListeners(world);
@@ -88,6 +153,7 @@ export class ItemSystem implements IItemSystem {
     this.items.length = 0;
     this.bag.length = 0;
     this.lastRoom = null;
+    this.stormHits = 0;
   }
 
   // ------------------------------------------------------------
@@ -116,6 +182,7 @@ export class ItemSystem implements IItemSystem {
       }
     }
     const before = getActiveResonances(this.items);
+    const combosBefore = getActiveCombos(this.items);
     if (stack) {
       if (stack.count >= def.maxStacks) return false;
       stack.count += 1;
@@ -127,6 +194,16 @@ export class ItemSystem implements IItemSystem {
     this.recompute();
     this.world.events.emit('item:acquired', { itemId: id });
     // 新激活的流派共鸣给出提示
+    // 新激活的道具组合提示（第 8 批 G3）
+    const combosAfter = getActiveCombos(this.items);
+    for (let i = 0; i < combosAfter.length; i++) {
+      const c = combosAfter[i];
+      const had = combosBefore.some((x) => x.id === c.id);
+      if (!had) {
+        this.world.events.emit('ui:toast', { text: `道具组合·${c.name}：${c.desc}`, color: '#8ee8d0' });
+        this.world.audio.play('uiOk');
+      }
+    }
     const after = getActiveResonances(this.items);
     for (let i = 0; i < after.length; i++) {
       if (before.indexOf(after[i]) < 0) {
@@ -270,7 +347,7 @@ export class ItemSystem implements IItemSystem {
       goldBonus: 0,
       regen: 0,
     };
-    const keys = Object.keys(sum) as (keyof StatMods)[];
+    const keys = Object.keys(sum) as (keyof ModSum)[];
     const addMods = (mods: StatMods | undefined, mult: number): void => {
       if (!mods) return;
       for (let i = 0; i < keys.length; i++) {
@@ -302,14 +379,32 @@ export class ItemSystem implements IItemSystem {
       goldBonus: base.goldBonus + sum.goldBonus / 100,
       regen: base.regen + sum.regen,
     };
-    // 流派共鸣的属性加成（攻速 / 防御 / 暴击率）
+    // 流派共鸣的属性加成（完整 10 个共鸣里的属性类，第 8 批 G3 补齐 swift / gold）
+    next.dodgeCooldownMult = 1;
     const active = getActiveResonances(this.items);
     for (let i = 0; i < active.length; i++) {
       const id = active[i].id;
       if (id === 'haste') next.attackSpeed = Math.min(3, next.attackSpeed * 1.08);
       else if (id === 'guard') next.defense = Math.min(30, next.defense + 2);
       else if (id === 'crit') next.critRate = Math.min(0.75, next.critRate + 0.05);
+      else if (id === 'swift') {
+        next.moveSpeed = Math.max(30, next.moveSpeed * 1.08);
+        next.dodgeCooldownMult = 0.8;
+      } else if (id === 'gold') next.goldBonus = next.goldBonus + 0.25;
     }
+    // 装备套装（第 8 批 G3）：同时装备整套时生效
+    if (countEquippedSet(player, 'gravekeeper') >= EQUIPMENT_SETS.gravekeeper.pieces.length) {
+      next.defense = Math.min(30, next.defense + 2);
+      next.maxHp += 2;
+    }
+    if (countEquippedSet(player, 'ember') >= EQUIPMENT_SETS.ember.pieces.length) next.attack *= 1.05;
+    if (countEquippedSet(player, 'ranger') >= EQUIPMENT_SETS.ranger.pieces.length) {
+      next.moveSpeed = Math.max(30, next.moveSpeed * 1.05);
+      next.critRate = Math.min(0.75, next.critRate + 0.05);
+    }
+    // 道具组合的属性类效果（第 8 批 G3）
+    if (comboActive(this.items, 'iron_bulwark')) next.defense = Math.min(30, next.defense + 2);
+    if (comboActive(this.items, 'giant_flame')) next.maxHp += 2;
     Object.assign(player.stats, next);
     if (player.hp > next.maxHp) player.hp = next.maxHp;
   }
@@ -372,6 +467,21 @@ export class ItemSystem implements IItemSystem {
       if (id === 'fire' && info.burnDps > 0) info.burnDps *= 1.3;
       else if (id === 'frost' && info.slowPct > 0) info.slowPct = Math.min(0.6, info.slowPct + 0.15);
     }
+    // 道具组合（第 8 批 G3）：弹幕大师 / 永冻之心 / 巨人烈焰
+    if (comboActive(this.items, 'barrage')) {
+      info.extraProjectiles += 1;
+      info.pierce += 1;
+    }
+    if (comboActive(this.items, 'permafrost') && info.slowPct > 0) {
+      info.slowPct = Math.min(0.6, info.slowPct + 0.1);
+      info.slowTime += 0.5;
+    }
+    if (comboActive(this.items, 'giant_flame') && info.burnDps > 0) info.burnDps *= 1.2;
+    // 套装·余烬契约：灼烧伤害 +20%、灼烧延长 1 秒
+    if (countEquippedSet(this.world.player, 'ember') >= EQUIPMENT_SETS.ember.pieces.length && info.burnDps > 0) {
+      info.burnDps *= 1.2;
+      info.burnTime += 1;
+    }
   }
 
   private dispatchDealtDamage(enemy: IEnemy, dealt: number, info: DamageInfo): void {
@@ -384,9 +494,52 @@ export class ItemSystem implements IItemSystem {
         const hook = ITEM_HOOKS[stack.id];
         if (hook?.dealtDamage) hook.dealtDamage(this.world, enemy, dealt, info);
       }
+      this.applyCombatResonances(enemy, info);
     } finally {
       this.dispatching = false;
     }
+  }
+
+  /**
+   * 命中时的共鸣 / 组合效果（第 8 批 G3；由 dispatching 保护，内部追加伤害不会再次触发钩子）：
+   * 雷霆共鸣（每第 4 次命中连锁闪电）、雷霆之眼组合（25% 落雷）、嗜血狂徒组合（暴击回 1 生命）。
+   */
+  private applyCombatResonances(enemy: IEnemy, info: DamageInfo): void {
+    if (info.kind === 'dot') return;
+    if (!enemy.alive || enemy.state === 'dead') {
+      // 击杀的一击仍计入雷霆计数，但不再寻找连锁目标
+    }
+    if (hasResonance(this.world, 'storm')) {
+      this.stormHits++;
+      if (this.stormHits % 4 === 0) this.chainZap(enemy, 0.4);
+    }
+    if (comboActive(this.items, 'thunder_eye') && this.world.rng.chance(0.25)) this.chainZap(enemy, 0.5);
+    if (comboActive(this.items, 'blood_frenzy') && info.crit) this.world.damage.healPlayer(1);
+    void enemy;
+  }
+
+  /** 从 fromEnemy 向最近的另一名敌人引一道连锁闪电（伤害 = 玩家攻击 × mult，青白色折线） */
+  private chainZap(fromEnemy: IEnemy, mult: number): void {
+    const world = this.world;
+    let best: IEnemy | null = null;
+    let bestD = 120 * 120;
+    const es = world.enemies;
+    for (let i = 0; i < es.length; i++) {
+      const e = es[i];
+      if (e === fromEnemy || !e.alive || e.state === 'dead') continue;
+      const dx = e.x - fromEnemy.x;
+      const dy = e.y - fromEnemy.y;
+      const d2 = dx * dx + dy * dy;
+      if (d2 < bestD) {
+        bestD = d2;
+        best = e;
+      }
+    }
+    if (!best) return;
+    world.fx.bolt(fromEnemy.x, fromEnemy.y, best.x, best.y, '#fff0a0');
+    world.fx.burst('zap', best.x, best.y);
+    world.audio.play('zap');
+    world.damage.damageEnemy(best, world.player.stats.attack * mult, { kind: 'summon', from: world.player });
   }
 
   private dispatchKill(enemy: IEnemy): void {

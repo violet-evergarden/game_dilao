@@ -55,10 +55,11 @@ const REQUIRED: Record<string, string[]> = {
   ],
   uiSprites: UI_KEYS,
   playerSprites: ['player', 'player_front', 'player_back'],
-  enemySprites: ['slime', 'skeleton', 'archer', 'ghost', 'guard', 'ally_wisp', 'ally_skeleton'],
+  enemySprites: ['slime', 'skeleton', 'archer', 'ghost', 'guard', 'bomber', 'ally_wisp', 'ally_skeleton'],
   bossSprites: ['boss_slime', 'boss_bone', 'boss_abyss'],
   weaponSprites: [
-    'wpn_shortsword', 'wpn_longsword', 'wpn_bow', 'wpn_staff', 'wpn_fire',
+    'wpn_shortsword', 'wpn_longsword', 'wpn_greatsword', 'wpn_bow', 'wpn_staff', 'wpn_fire',
+    'wpnw_shortsword', 'wpnw_longsword', 'wpnw_greatsword', 'wpnw_bow', 'wpnw_staff', 'wpnw_fire',
     'proj_arrow', 'proj_bolt', 'proj_fire', 'proj_enemy', 'proj_bone', 'proj_slime', 'proj_abyss', 'proj_wave',
   ],
   itemSprites: ITEM_IDS.map((id) => `item_${id}`),
@@ -73,7 +74,7 @@ const PREFIX: Record<string, RegExp> = {
   decorSprites: /^(decor_|torch$|chest_|shop_stand$|shopkeeper$|portal$|pickup_)/,
   uiSprites: /^ui_/,
   playerSprites: /^player(_front|_back)?$/,
-  enemySprites: /^(slime|skeleton|archer|ghost|guard)$|^ally_/,
+  enemySprites: /^(slime|skeleton|archer|ghost|guard|bomber)$|^ally_/,
   bossSprites: /^boss_/,
   weaponSprites: /^(wpnw?|proj)_/,
   itemSprites: /^item_/,
@@ -82,7 +83,7 @@ const PREFIX: Record<string, RegExp> = {
   eventSprites: /^event_/,
 };
 
-const CHARACTERS = /^(player|slime|skeleton|archer|ghost|guard|ally_skeleton|boss_)/;
+const CHARACTERS = /^(player|slime|skeleton|archer|ghost|guard|bomber|ally_skeleton|boss_)/;
 const IS_PLAYER = /^player(_front|_back)?$/;
 
 // ============================================================
@@ -164,7 +165,7 @@ function frameStats(d: SpriteDef | SpriteSheetDef, f: SpriteDef, fi: number): Fr
 /** 固定尺寸的精灵；返回 null 表示只限制范围 */
 function expectedSize(key: string): [number, number] | null {
   if (IS_PLAYER.test(key)) return [32, 32];
-  if (/^(slime|skeleton|archer|ghost|guard|ally_skeleton)$/.test(key)) return [16, 16];
+  if (/^(slime|skeleton|archer|ghost|guard|bomber|ally_skeleton)$/.test(key)) return [16, 16];
   if (key === 'ally_wisp') return [8, 8];
   if (key === 'boss_slime' || key === 'boss_bone') return [32, 32];
   if (key === 'boss_abyss') return [48, 48];

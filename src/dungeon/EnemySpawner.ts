@@ -4,6 +4,7 @@
  */
 import type { IEnemy, IRoom, IWorld } from '../core/contracts';
 import { RNG } from '../core/RNG';
+import { hashInt } from '../core/math';
 import { FLOOR_SPAWN } from '../data/enemies';
 
 // 与 contracts.ts 的 RoomType 一致（contracts 只允许 type 导入）
@@ -58,11 +59,15 @@ function fillByBudget(
 export function planRoom(room: IRoom, floor: number): { defId: string; elite: boolean }[] {
   const result: { defId: string; elite: boolean }[] = [];
   if (room.type !== ROOM_NORMAL && room.type !== ROOM_ELITE) return result;
+  // 挑战房（第 8 批 G2）：不预先生成怪物，由 World 按波次调用 planChallengeWave
+  if (room.motif === 'challenge') return result;
 
   const tableIdx = Math.max(0, Math.min(floor, FLOOR_SPAWN.length) - 1);
   const table = FLOOR_SPAWN[tableIdx];
   const rng = new RNG(room.seed);
-  const budget = rng.int(table.budgetMin, table.budgetMax);
+  let budget = rng.int(table.budgetMin, table.budgetMax);
+  // 诅咒房：怪物预算 ×1.4（更强的敌人，清场后奖励翻倍）
+  if (room.motif === 'cursed') budget = Math.round(budget * 1.4);
   const counts: Record<string, number> = {};
 
   if (room.type === ROOM_ELITE) {
@@ -86,6 +91,42 @@ export function spawnRoom(world: IWorld, room: IRoom): IEnemy[] {
     const x = pt ? pt.x : room.centerX;
     const y = pt ? pt.y : room.centerY;
     spawned.push(world.spawnEnemy(item.defId, x, y, room, { elite: item.elite }));
+  }
+  return spawned;
+}
+
+/** 挑战房第 wave 波（1..CHALLENGE_WAVES）的刷怪配置：预算随波次递增，第 3 波带 1 只精英 */
+export const CHALLENGE_WAVES = 3;
+
+export function planChallengeWave(room: IRoom, floor: number, wave: number): { defId: string; elite: boolean }[] {
+  const result: { defId: string; elite: boolean }[] = [];
+  const tableIdx = Math.max(0, Math.min(floor, FLOOR_SPAWN.length) - 1);
+  const table = FLOOR_SPAWN[tableIdx];
+  const rng = new RNG(hashInt(hashInt(room.seed, wave), 0x71));
+  const budget = 5 + wave * 3 + (floor - 1) * 2;
+  const counts: Record<string, number> = {};
+  if (wave >= CHALLENGE_WAVES) {
+    const leader = rng.weighted(table.pool, (p) => p.weight);
+    result.push({ defId: leader.id, elite: true });
+    fillByBudget(rng, table.pool, Math.floor(budget / 2), counts, result);
+  } else {
+    fillByBudget(rng, table.pool, budget, counts, result);
+  }
+  return result;
+}
+
+/** 生成挑战房第 wave 波的怪物，并在出生点留下召唤环；返回生成的敌人 */
+export function spawnChallengeWave(world: IWorld, room: IRoom, wave: number): IEnemy[] {
+  const plan = planChallengeWave(room, world.floor, wave);
+  const spawned: IEnemy[] = [];
+  for (let i = 0; i < plan.length; i++) {
+    const item = plan[i];
+    const pt = world.dungeon.randomFloorPoint(room, new RNG(room.seed + wave * 131 + i), 3);
+    const x = pt ? pt.x : room.centerX;
+    const y = pt ? pt.y : room.centerY;
+    const e = world.spawnEnemy(item.defId, x, y, room, { elite: item.elite });
+    world.fx.ring(x, y, 12, '#ffb066', 0.3);
+    spawned.push(e);
   }
   return spawned;
 }

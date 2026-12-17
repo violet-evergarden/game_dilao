@@ -3,6 +3,7 @@
  * 全部用定长数组做对象池，更新循环里不创建临时对象。纯视觉，随机数用 Math.random。
  */
 import type { FxKind, IFxSystem, IWorld } from '../core/contracts';
+import { capsFor, effectiveQuality } from '../core/quality';
 import { Palette } from '../renderer/Palette';
 import { PixelFont } from '../renderer/PixelFont';
 import { PixelRenderer } from '../renderer/PixelRenderer';
@@ -155,7 +156,7 @@ export class FxSystem implements IFxSystem {
   private readonly bColor: string[] = new Array<string>(MAX_BOLTS).fill(Palette.yellow2);
   private bOverwrite = 0;
 
-  constructor(_world: IWorld) {}
+  constructor(private readonly world: IWorld) {}
 
   /** 当前粒子数（测试用） */
   get particleCount(): number {
@@ -178,9 +179,11 @@ export class FxSystem implements IFxSystem {
 
   /** 从粒子池取一个槽位（池满时覆盖最早的一个） */
   private allocParticle(): number {
-    if (this.pCount < MAX_PARTICLES) return this.pCount++;
-    const idx = this.pOverwrite;
-    this.pOverwrite = (this.pOverwrite + 1) % MAX_PARTICLES;
+    // 粒子上限随特效强度档位变化（第 8 批 F5：高 256 / 中 160 / 低 96）
+    const cap = capsFor(effectiveQuality(this.world.settings)).particles;
+    if (this.pCount < cap) return this.pCount++;
+    const idx = this.pOverwrite % cap;
+    this.pOverwrite = (this.pOverwrite + 1) % cap;
     return idx;
   }
 
