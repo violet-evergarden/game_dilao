@@ -488,7 +488,7 @@ export function makeWorld(over: Partial<FakeWorld> = {}): FakeWorld {
     floor: 1,
     seed: 1,
     state: 'playing',
-    stats: { kills: 0, damageDealt: 0, damageTaken: 0, goldCollected: 0, chestsOpened: 0 },
+    stats: { kills: 0, bossKills: 0, damageDealt: 0, damageTaken: 0, goldCollected: 0, chestsOpened: 0 },
     currentRoom: null,
     focus: null,
     spawnEnemy(defId: string, x: number, y: number, room: IRoom, opts?: { elite?: boolean; delay?: number }): IEnemy {

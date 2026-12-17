@@ -13,6 +13,9 @@ import { button, dim, divider, panel, pointer, slider, text, toggle } from './UI
 const PANEL_W = 360;
 const PANEL_H = 252;
 const ROW_H = 26;
+/** 特效强度档位的显示名与切换顺序（第 8 批 U6） */
+const QUALITY_ORDER: readonly ('auto' | 'high' | 'medium' | 'low')[] = ['auto', 'high', 'medium', 'low'];
+const QUALITY_LABELS: Record<string, string> = { auto: '自动', high: '高', medium: '中', low: '低' };
 
 export class SettingsUI implements IScreen {
   constructor(private readonly world: IWorld, private readonly input: IInput) {}
@@ -80,8 +83,14 @@ export class SettingsUI implements IScreen {
       this.setFullscreen(full);
       changed = true;
     }
-    text(ctx, '修改后立即生效并自动保存', x + 160, y + 5, { color: THEME.textMuted });
+    // 特效强度（第 8 批 U6）：自动 → 高 → 中 → 低 循环切换
+    const q = s.quality ?? 'auto';
+    if (button(ctx, p, x + 160, y, 140, 22, `特效强度：${QUALITY_LABELS[q]}`, { compact: true })) {
+      s.quality = QUALITY_ORDER[(QUALITY_ORDER.indexOf(q) + 1) % QUALITY_ORDER.length];
+      changed = true;
+    }
     y += ROW_H + 10;
+    text(ctx, '修改后立即生效并自动保存', LOGICAL_W / 2, y + 30, { align: 'center', color: THEME.textMuted });
 
     if (button(ctx, p, x + 110, y, 104, 24, '返回', { primary: true }) || this.input.state.cancel) this.world.events.emit('cmd:back');
     if (changed) this.apply();

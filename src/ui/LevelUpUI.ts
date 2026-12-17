@@ -5,6 +5,7 @@
  * 悬停高亮、选中金色描边 + 流光、顶部色带 + 圆形图标徽章。
  */
 import { LOGICAL_W } from '../core/contracts';
+import { upgradePreview } from '../data/upgrades';
 import type { IInput, IScreen, IWorld, UpgradeDef } from '../core/contracts';
 import { Palette } from '../renderer/Palette';
 import { PixelFont } from '../renderer/PixelFont';
@@ -97,6 +98,17 @@ export class LevelUpUI implements IScreen {
       const hovered = i === this.hover && !selected;
       const col = upgradeColor(c.id);
       const cur = this.world.player.upgrades[c.id] ?? 0;
+      // 稀有度（第 8 批 U4）：0 普通 / 1 稀有（蓝框）/ 2 史诗（金框 + 呼吸光晕）
+      const rarity = c.rarity ?? 0;
+      const rarColor = rarity === 2 ? Palette.gold3 : rarity === 1 ? Palette.blue4 : null;
+      if (rarity === 2) {
+        const glow = 0.22 + 0.14 * Math.sin(t * 5 + i * 1.7);
+        ctx.globalAlpha = glow;
+        PixelRenderer.rect(ctx, x - 2, CARD_Y - 2, CARD_W + 4, CARD_H + 4, Palette.gold3);
+        ctx.globalAlpha = 1;
+      } else if (rarity === 1) {
+        PixelRenderer.rect(ctx, x - 2, CARD_Y - 2, CARD_W + 4, CARD_H + 4, Palette.blue4);
+      }
 
       // 选中流光：外圈脉冲金边
       if (selected) {
@@ -108,11 +120,24 @@ export class LevelUpUI implements IScreen {
       }
       panel(ctx, x, CARD_Y, CARD_W, CARD_H, {
         fill: selected ? '#2b2438' : hovered ? '#262033' : '#191420',
-        border: selected ? THEME.borderFocus : hovered ? col : THEME.border,
+        border: selected ? THEME.borderFocus : hovered ? col : rarColor ?? THEME.border,
       });
       // 顶部流派色带 + 下沿暗线
       PixelRenderer.fillRect(ctx, x + 2, CARD_Y + 2, CARD_W - 4, 5, col);
       PixelRenderer.fillRect(ctx, x + 2, CARD_Y + 7, CARD_W - 4, 1, '#0d0b14');
+      // 稀有度标签 + 小星标
+      if (rarColor) {
+        text(ctx, rarity === 2 ? '史诗' : '稀有', x + CARD_W - 7, CARD_Y + 12, { align: 'right', color: rarColor });
+        PixelRenderer.fillRect(ctx, x + 8, CARD_Y + 15, 2, 2, rarColor);
+        if (rarity === 2) {
+          // 史诗卡：四角闪烁星点
+          const twk = Math.floor(t * 4 + i) % 3;
+          if (twk !== 0) {
+            PixelRenderer.fillRect(ctx, x + 4, CARD_Y + CARD_H - 8, 2, 2, Palette.gold4);
+            PixelRenderer.fillRect(ctx, x + CARD_W - 6, CARD_Y + CARD_H - 12, 2, 2, Palette.gold4);
+          }
+        }
+      }
 
       // 图标徽章：深色圆盘 + 流派色描边
       const icx = x + CARD_W / 2;
@@ -130,8 +155,17 @@ export class LevelUpUI implements IScreen {
 
       // 描述
       const lines = wrapText(c.desc, CARD_W - 18);
-      for (let j = 0; j < lines.length && j < 4; j++) {
+      for (let j = 0; j < lines.length && j < 2; j++) {
         text(ctx, lines[j], icx, CARD_Y + 84 + j * 14, { align: 'center', color: selected ? THEME.text : THEME.textDim });
+      }
+      // 属性变化预览（第 8 批 U4）：当前值 → 新值
+      const preview = upgradePreview(c.id, this.world);
+      if (preview) {
+        const pv = wrapText(`→ ${preview}`, CARD_W - 12);
+        const py = CARD_Y + 84 + Math.min(2, Math.max(1, lines.length)) * 14 + 2;
+        for (let j = 0; j < pv.length && j < 2; j++) {
+          text(ctx, pv[j], icx, py + j * 12, { align: 'center', color: THEME.good });
+        }
       }
 
       // 底部状态：已选中 / 当前等级

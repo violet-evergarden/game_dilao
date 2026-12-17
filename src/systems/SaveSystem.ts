@@ -16,6 +16,8 @@ export const DEFAULT_SETTINGS: Settings = {
   shake: true,
   damageNumbers: true,
   fullscreen: false,
+  quality: 'auto',
+  highContrast: false,
 };
 
 /** 浏览器可能禁用 LocalStorage（隐私模式等），这里安全地取得它 */
@@ -89,9 +91,10 @@ export class SaveSystem implements ISaveSystem {
       for (const key of ['master', 'sfx', 'music'] as const) {
         if (typeof d[key] === 'number' && d[key] >= 0 && d[key] <= 1) s[key] = d[key];
       }
-      for (const key of ['shake', 'damageNumbers', 'fullscreen'] as const) {
+      for (const key of ['shake', 'damageNumbers', 'fullscreen', 'highContrast'] as const) {
         if (typeof d[key] === 'boolean') s[key] = d[key];
       }
+      if (d.quality === 'high' || d.quality === 'medium' || d.quality === 'low' || d.quality === 'auto') s.quality = d.quality;
     } catch {
       // 读取失败用默认值
     }

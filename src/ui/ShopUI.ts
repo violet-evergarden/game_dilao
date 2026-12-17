@@ -10,8 +10,9 @@ import { ITEM_BY_ID } from '../data/items';
 import { WEAPON_DEFS } from '../data/weapons';
 import { describeMods } from '../items/Equipment';
 import { sellEquipment, sellItem, sellPriceOfEquipment, sellPriceOfItem } from '../items/ShopTrade';
-import { buyResultText } from '../items/ShopStand';
+import { buyResultText, entryName } from '../items/ShopStand';
 import { Palette } from '../renderer/Palette';
+import { PixelRenderer } from '../renderer/PixelRenderer';
 import { wrapText } from './LevelUpUI';
 import { THEME, rarityColor } from './theme';
 import { button, dim, hit, panel, pointer, slotFrame, text, toastLife, tooltip, wrapPixels } from './UIKit';
@@ -54,6 +55,11 @@ export class ShopUI implements IScreen {
   private message = '';
   private messageColor: string = THEME.text;
   private messageTime = 0;
+  /** 购买成功后的卡片闪光（第 8 批 U5）：行号与剩余时间 */
+  private flashRow = -1;
+  private flashTime = 0;
+  /** 刷新商品的价格 */
+  private static readonly REROLL_COST = 15;
   /** 本帧悬停在货物 / 出售条目上时显示的详情提示 */
   private tip: { x: number; y: number; title: string; titleColor: string; lines: { text: string; color?: string }[] } | null = null;
 
@@ -66,10 +72,14 @@ export class ShopUI implements IScreen {
     this.sellScroll = 0;
     this.message = '';
     this.messageTime = 0;
+    this.flashRow = -1;
+    this.flashTime = 0;
     this.refresh();
   }
 
-  update(): void {}
+  update(dt: number): void {
+    if (this.flashTime > 0) this.flashTime = Math.max(0, this.flashTime - dt);
+  }
 
   render(ctx: CanvasRenderingContext2D): void {
     const w = this.world;
@@ -88,6 +98,10 @@ export class ShopUI implements IScreen {
     text(ctx, '商店', px + 16, py + 10, { color: THEME.accent, scale: 2 });
     if (button(ctx, ptr, px + 72, py + 9, 46, 20, '购买', { selected: this.tab === 0, compact: true })) this.setTab(0);
     if (button(ctx, ptr, px + 122, py + 9, 46, 20, '出售', { selected: this.tab === 1, compact: true })) this.setTab(1);
+    // 刷新商品（第 8 批 U5）：花 15 金把未售出的货架全部换成新的随机商品
+    if (this.tab === 0 && button(ctx, ptr, px + 176, py + 9, 78, 20, `刷新·${ShopUI.REROLL_COST}金`, { compact: true })) {
+      this.reroll();
+    }
     const goldText = String(p.gold);
     text(ctx, goldText, px + PANEL_W - 16, py + 14, { align: 'right', color: THEME.gold });
     w.sprites.draw(ctx, 'ui_coin', px + PANEL_W - 22 - goldText.length * 7, py + 20);
@@ -154,6 +168,14 @@ export class ShopUI implements IScreen {
       shadow: false,
       corners: false,
     });
+    // 稀有度左侧色条（第 8 批 U5 卡片化）
+    PixelRenderer.fillRect(ctx, px + 10, y, 3, ROW_H - 4, sold ? Palette.gray1 : rarityColor(row.rarity));
+    // 购买成功闪光
+    if (this.flashRow === i && this.flashTime > 0) {
+      ctx.globalAlpha = Math.min(1, this.flashTime / 0.35) * 0.4;
+      PixelRenderer.fillRect(ctx, px + 12, y + 1, PANEL_W - 24, ROW_H - 6, Palette.gold4);
+      ctx.globalAlpha = 1;
+    }
     if (hovered && ptr.pressed && i !== this.cursor) this.cursor = i;
     if (hovered) {
       const entry = row.stand.entry;
@@ -332,7 +354,48 @@ export class ShopUI implements IScreen {
     this.message = buyResultText(result);
     this.messageColor = result === 'ok' ? THEME.good : THEME.danger;
     this.messageTime = toastLife(this.message);
-    if (result === 'ok') this.refresh();
+    if (result === 'ok') {
+      // 购买成功：该行卡片闪一下金光（第 8 批 U5）
+      this.flashRow = index;
+      this.flashTime = 0.35;
+      this.refresh();
+    }
+  }
+
+  /** 刷新商品（第 8 批 U5）：花 15 金把未售出的货架换成新的随机商品（已售出的保持售罄） */
+  private reroll(): void {
+    const w = this.world;
+    const p = w.player;
+    const unsold = this.rows.filter((r) => !r.stand.entry.sold);
+    if (unsold.length === 0) {
+      this.message = '没有可刷新的商品';
+      this.messageColor = THEME.danger;
+      this.messageTime = toastLife(this.message);
+      w.audio.play('deny');
+      return;
+    }
+    if (p.gold < ShopUI.REROLL_COST) {
+      this.message = '金币不足';
+      this.messageColor = THEME.danger;
+      this.messageTime = toastLife(this.message);
+      w.audio.play('deny');
+      return;
+    }
+    p.gold -= ShopUI.REROLL_COST;
+    const stock = w.loot.rollShopStock(w.floor);
+    let k = 0;
+    for (const r of this.rows) {
+      if (r.stand.entry.sold) continue;
+      const entry = stock[k % stock.length];
+      k++;
+      r.stand.entry = entry;
+      r.stand.prompt = `购买 ${entryName(entry)}（${entry.price}金）`;
+    }
+    this.message = '商品已刷新！';
+    this.messageColor = THEME.good;
+    this.messageTime = toastLife(this.message);
+    w.audio.play('coin');
+    this.refresh();
   }
 
   private sell(index: number): void {

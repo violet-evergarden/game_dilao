@@ -125,10 +125,14 @@ describe('SaveSystem', () => {
     const storage = new MemoryStorage();
     const save = new SaveSystem(storage);
     expect(save.readSettings()).toEqual(DEFAULT_SETTINGS);
-    const s: Settings = { master: 0.2, sfx: 0, music: 1, shake: false, damageNumbers: false, fullscreen: true };
+    const s: Settings = { master: 0.2, sfx: 0, music: 1, shake: false, damageNumbers: false, fullscreen: true, quality: 'high', highContrast: true };
     save.writeSettings(s);
     expect(save.readSettings()).toEqual(s);
-    storage.setItem('abyss-dungeon:settings', JSON.stringify({ master: 5, sfx: 'x', shake: 'yes', music: 0.4 }));
+    // 旧版本存档没有 quality / highContrast 字段：回落到默认值
+    storage.setItem('abyss-dungeon:settings', JSON.stringify({ master: 0.2, sfx: 0, music: 1, shake: false, damageNumbers: false, fullscreen: true }));
+    expect(save.readSettings()).toEqual({ master: 0.2, sfx: 0, music: 1, shake: false, damageNumbers: false, fullscreen: true, quality: 'auto', highContrast: false });
+    // 非法字段被忽略
+    storage.setItem('abyss-dungeon:settings', JSON.stringify({ master: 5, sfx: 'x', shake: 'yes', music: 0.4, quality: 'ultra', highContrast: 'y' }));
     expect(save.readSettings()).toEqual({ ...DEFAULT_SETTINGS, music: 0.4 });
   });
 

@@ -204,6 +204,7 @@ export class DamageSystem implements IDamageSystem {
     enemy.hp = 0;
     enemy.die();
     world.stats.kills++;
+    if (enemy.boss) world.stats.bossKills++;
     world.audio.play('kill');
     world.fx.burst('death', enemy.x, enemy.y);
     if (enemy.boss) {

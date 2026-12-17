@@ -29,6 +29,15 @@ const BAG_STEP = 20;
 const ITEM_STEP = 19;
 const ITEM_COLS = 6;
 const ITEM_ROWS = 4;
+/** 道具分类筛选：按流派标签粗分四类（第 8 批 U3） */
+const FILTER_NAMES = ['全部', '输出', '生存', '功能'];
+const FILTER_TAGS: readonly (readonly string[] | null)[] = [
+  null,
+  ['might', 'crit', 'haste', 'fire', 'frost', 'storm', 'poison'],
+  ['vitality', 'guard'],
+  ['swift', 'summon', 'gold', 'luck'],
+];
+const SORT_NAMES = ['默认', '稀有', '数量'];
 
 type Selection = { kind: 'slot'; slot: EquipSlot } | { kind: 'bag'; inst: EquipmentInstance } | { kind: 'item'; id: string };
 
@@ -60,12 +69,19 @@ export class InventoryUI implements IScreen {
   private sel: Selection | null = null;
   /** 本帧鼠标悬停的条目（用于快速预览详情） */
   private hoverSel: Selection | null = null;
+  /** 道具格排序：0 默认 / 1 稀有度 / 2 数量（第 8 批 U3） */
+  private itemSort = 0;
+  /** 道具格筛选：0 全部 / 1 输出 / 2 生存 / 3 功能 */
+  private itemFilter = 0;
+  /** 丢弃背包物品需二次确认：记录待确认装备的 uid */
+  private discardConfirm: string | null = null;
 
   constructor(private readonly world: IWorld, private readonly input: IInput) {}
 
   onShow(): void {
     this.sel = null;
     this.hoverSel = null;
+    this.discardConfirm = null;
   }
 
   update(): void {}
@@ -163,20 +179,29 @@ export class InventoryUI implements IScreen {
       if (inst && hit(ptr, bx, by, SLOT, SLOT) && ptr.pressed) this.select({ kind: 'bag', inst });
     }
 
-    // 道具格（6 列 × 4 行 = 最多 24 种）：品质框 + 层数角标
+    // 道具格（6 列 × 4 行 = 最多 24 种）：品质框 + 层数角标；支持分类筛选与排序（第 8 批 U3）
     const items = w.items.items;
-    text(ctx, `道具 ${items.length}`, X + 12, Y + 222, { color: THEME.accent });
-    for (let i = 0; i < items.length && i < ITEM_COLS * ITEM_ROWS; i++) {
+    const shown = this.filteredItems(items);
+    text(ctx, `道具${shown.length}`, X + 12, Y + 222, { color: THEME.accent });
+    if (button(ctx, ptr, X + 48, Y + 219, 52, 15, `排序·${SORT_NAMES[this.itemSort]}`, { compact: true })) {
+      this.itemSort = (this.itemSort + 1) % SORT_NAMES.length;
+      w.audio.play('uiMove');
+    }
+    if (button(ctx, ptr, X + 103, Y + 219, 52, 15, `筛选·${FILTER_NAMES[this.itemFilter]}`, { compact: true })) {
+      this.itemFilter = (this.itemFilter + 1) % FILTER_TAGS.length;
+      w.audio.play('uiMove');
+    }
+    for (let i = 0; i < shown.length && i < ITEM_COLS * ITEM_ROWS; i++) {
       const ix = X + 12 + (i % ITEM_COLS) * ITEM_STEP;
       const iy = Y + 238 + Math.floor(i / ITEM_COLS) * ITEM_STEP;
-      const def = ITEM_BY_ID[items[i].id];
-      const selected = this.sel?.kind === 'item' && this.sel.id === items[i].id;
+      const def = ITEM_BY_ID[shown[i].id];
+      const selected = this.sel?.kind === 'item' && this.sel.id === shown[i].id;
       const hovered = hit(ptr, ix, iy, SLOT, SLOT);
       slotFrame(ctx, sp, ix, iy, { selected, hovered, rarity: def ? def.rarity : undefined });
-      sp.draw(ctx, `item_${items[i].id}`, ix + 8, iy + 8);
-      countBadge(ctx, ix, iy, items[i].count);
-      if (hovered) this.hoverSel = { kind: 'item', id: items[i].id };
-      if (hit(ptr, ix, iy, SLOT, SLOT) && ptr.pressed) this.select({ kind: 'item', id: items[i].id });
+      sp.draw(ctx, `item_${shown[i].id}`, ix + 8, iy + 8);
+      countBadge(ctx, ix, iy, shown[i].count);
+      if (hovered) this.hoverSel = { kind: 'item', id: shown[i].id };
+      if (hit(ptr, ix, iy, SLOT, SLOT) && ptr.pressed) this.select({ kind: 'item', id: shown[i].id });
     }
 
     // ---- 中列：属性面板 ----
@@ -390,11 +415,19 @@ export class InventoryUI implements IScreen {
         w.audio.play('uiOk');
         this.sel = null;
       }
-      if (button(ctx, ptr, dx + 78, by, 64, 22, '丢弃', { danger: true, compact: true })) {
-        w.items.removeFromBag(inst);
-        w.dropEquipment(inst, w.player.x, w.player.y + 14);
-        w.audio.play('uiBack');
-        this.sel = null;
+      // 丢弃需二次确认（第 8 批 U3）：第一次点变为「确认丢弃」，再点才真的丢下
+      const confirming = this.discardConfirm === inst.uid;
+      if (button(ctx, ptr, dx + 78, by, 64, 22, confirming ? '确认丢弃' : '丢弃', { danger: true, compact: true })) {
+        if (!confirming) {
+          this.discardConfirm = inst.uid;
+          w.audio.play('uiMove');
+        } else {
+          w.items.removeFromBag(inst);
+          w.dropEquipment(inst, w.player.x, w.player.y + 14);
+          w.audio.play('uiBack');
+          this.discardConfirm = null;
+          this.sel = null;
+        }
       }
     } else if (sel.kind === 'slot') {
       if (button(ctx, ptr, dx + 62, by, 66, 22, '卸下', { primary: true, compact: true }) || (confirm && this.sel?.kind === 'slot')) {
@@ -471,8 +504,25 @@ export class InventoryUI implements IScreen {
     return Math.max(0, attack * def.damage * hitsPerSec * (1 + critRate * (critDamage - 1)));
   }
 
+  /** 道具格筛选 + 排序（返回新数组，只在背包界面每帧调用一次） */
+  private filteredItems(items: readonly { id: string; count: number }[]): { id: string; count: number }[] {
+    const tags = FILTER_TAGS[this.itemFilter];
+    const list = items.filter((it) => {
+      if (!tags) return true;
+      const def = ITEM_BY_ID[it.id];
+      return !!def && def.tags.some((tg) => tags.indexOf(tg) >= 0);
+    });
+    if (this.itemSort === 1) {
+      list.sort((a, b) => (ITEM_BY_ID[b.id]?.rarity ?? 0) - (ITEM_BY_ID[a.id]?.rarity ?? 0) || b.count - a.count);
+    } else if (this.itemSort === 2) {
+      list.sort((a, b) => b.count - a.count);
+    }
+    return list;
+  }
+
   private select(sel: Selection): void {
     this.sel = sel;
+    this.discardConfirm = null;
     this.world.audio.play('uiMove');
   }
 

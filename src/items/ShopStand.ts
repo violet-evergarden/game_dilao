@@ -9,8 +9,8 @@ import { PixelFont } from '../renderer/PixelFont';
 
 let nextStandId = 3_000_000;
 
-/** 货架货物名称（用于交互提示） */
-function entryName(entry: ShopEntry): string {
+/** 货架货物名称（用于交互提示；第 8 批 U5 起也供商店刷新后重写提示用） */
+export function entryName(entry: ShopEntry): string {
   if (entry.kind === 'equipment') return entry.equipment ? entry.equipment.name : '装备';
   if (entry.kind === 'item') return entry.itemId ? (ITEM_BY_ID[entry.itemId]?.name ?? '道具') : '道具';
   return '红心';

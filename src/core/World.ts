@@ -131,7 +131,7 @@ export class World implements IWorld {
   floor = 1;
   seed = 1;
   state: GameState = 'menu';
-  stats: RunStats = { kills: 0, damageDealt: 0, damageTaken: 0, goldCollected: 0, chestsOpened: 0 };
+  stats: RunStats = { kills: 0, bossKills: 0, damageDealt: 0, damageTaken: 0, goldCollected: 0, chestsOpened: 0 };
 
   currentRoom: IRoom | null = null;
   focus: IInteractable | null = null;
@@ -175,6 +175,7 @@ export class World implements IWorld {
     this.time.elapsed = 0;
     this.time.frame = 0;
     this.stats.kills = 0;
+    this.stats.bossKills = 0;
     this.stats.damageDealt = 0;
     this.stats.damageTaken = 0;
     this.stats.goldCollected = 0;

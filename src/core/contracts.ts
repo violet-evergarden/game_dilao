@@ -690,6 +690,8 @@ export interface UpgradeDef {
   weight: number;
   /** 最多可选次数；0 = 不限 */
   maxLevel: number;
+  /** 可选：稀有度 0 普通 / 1 稀有 / 2 史诗（第 8 批 U4；缺省视为普通） */
+  rarity?: 0 | 1 | 2;
   apply(w: IWorld): void;
 }
 
@@ -1197,6 +1199,10 @@ export interface Settings {
   shake: boolean;
   damageNumbers: boolean;
   fullscreen: boolean;
+  /** 可选：特效强度档位（第 8 批 U6 起可设置；actual 降级效果在 F5 接入） */
+  quality?: 'high' | 'medium' | 'low' | 'auto';
+  /** 可选：高对比度模式（预留） */
+  highContrast?: boolean;
 }
 
 export interface PlayerSave {
@@ -1421,6 +1427,8 @@ export interface IScreen {
 
 export interface RunStats {
   kills: number;
+  /** 击杀的 Boss 数（第 8 批 U7 结算展示用，不存档） */
+  bossKills: number;
   damageDealt: number;
   damageTaken: number;
   goldCollected: number;

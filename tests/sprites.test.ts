@@ -33,7 +33,7 @@ const UI_KEYS = [
   'ui_sword', 'ui_bolt', 'ui_boot', 'ui_crit', 'ui_def', 'ui_heart_plus', 'ui_gold', 'ui_xp', 'ui_star', 'ui_magnet',
   'ui_fang', 'ui_heal', 'ui_gift', 'ui_atk', 'ui_dodge', 'ui_interact', 'ui_swap', 'ui_gear', 'ui_help', 'ui_play',
   'ui_back', 'ui_check', 'ui_cross', 'ui_arrow', 'ui_sound', 'ui_music', 'ui_fullscreen', 'ui_shake', 'ui_numbers',
-  'ui_slot', 'ui_slot_sel',
+  'ui_slot', 'ui_slot_sel', 'ui_crest',
 ];
 
 /** 模块名 → 必须包含的精灵 key */

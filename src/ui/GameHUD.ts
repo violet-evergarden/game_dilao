@@ -26,6 +26,7 @@ import { drawTouchControls } from './TouchControls';
 import type { JoystickView } from './TouchControls';
 import { THEME, TAG_NAMES, SCHOOL_COLORS, rarityColor } from './theme';
 import { countBadge, drawToasts, meter, panel, slotFrame, text, toast, tooltip, updateToasts, wrapPixels } from './UIKit';
+import { eliteTint } from '../renderer/feedback';
 
 /** 顶部状态栏高度 */
 const TOP_H = 20;
@@ -69,6 +70,14 @@ const ITEMS_TOUCH_Y = 98;
 /** 武器精灵的锚点 x（握柄位置），用于把 16×16 武器图标在 24×24 技能格里居中 */
 const WEAPON_ANCHOR_X: Record<string, number> = { shortsword: 3, longsword: 2, bow: 8, staff: 2, fire: 2 };
 const RARITY_NAMES = ['普通', '优秀', '稀有', '史诗', '传说'];
+
+/** 本局用时格式 mm:ss（与结算界面一致） */
+function formatClock(sec: number): string {
+  const t = Math.max(0, Math.floor(sec));
+  const m = Math.floor(t / 60);
+  const ss = t % 60;
+  return `${m}:${ss < 10 ? '0' : ''}${ss}`;
+}
 
 interface HudTip {
   x: number;
@@ -126,6 +135,7 @@ export class GameHUD implements IScreen {
     this.drawBagButton(ctx);
     this.drawPrompt(ctx, touch);
     this.drawBossBar(ctx, touch);
+    this.drawEliteBar(ctx, touch);
     this.drawCombo(ctx);
     drawToasts(ctx);
     if (touch) {
@@ -162,6 +172,10 @@ export class GameHUD implements IScreen {
     PixelRenderer.fillRect(ctx, 6, 5, 3, 10, THEME.borderBright);
     PixelRenderer.fillRect(ctx, 7, 4, 3, 3, THEME.accent);
     text(ctx, `层${w.floor}/${MAX_FLOORS}`, 14, 4, { color: THEME.accent });
+    // 当前房间状态（战斗中 / 已清 / 商店 / 宝箱）与本局用时（第 8 批 U2）
+    const st = this.roomStatus();
+    if (st) text(ctx, st.text, 56, 4, { color: st.color });
+    text(ctx, formatClock(w.time.elapsed), LOGICAL_W / 2, 4, { align: 'center', color: THEME.textDim });
 
     // 金币
     const goldText = String(p.gold);
@@ -462,6 +476,15 @@ export class GameHUD implements IScreen {
     const ratio = p.xpToNext > 0 ? Math.min(1, p.xp / p.xpToNext) : 0;
     meter(ctx, lx + 32, 5, 76, 9, ratio, THEME.xp, THEME.xpDeep, THEME.xpLight);
 
+    // 当前房间状态 + 本局用时（第 8 批 U2）：放在经验条与金币之间的空档
+    const st = this.roomStatus();
+    let hx = 344;
+    if (st) {
+      text(ctx, st.text, hx, 4, { color: st.color });
+      hx += PixelFont.measure(st.text) + 8;
+    }
+    text(ctx, formatClock(w.time.elapsed), hx, 4, { color: THEME.textDim });
+
     // 金币：让开右上角的暂停按钮
     const goldText = String(p.gold);
     const right = LOGICAL_W - 40;
@@ -558,6 +581,44 @@ export class GameHUD implements IScreen {
     const y = touch ? 316 : 262;
     panel(ctx, x, y, w, 18, { fill: THEME.panelDeep, border: THEME.accent, corners: false });
     text(ctx, label, x + 7, y + 3, { color: THEME.text });
+  }
+
+  /** 当前房间状态短标签（顶部栏用）：战斗中 / 已清 / 商店 / 宝箱；Boss 房交给 Boss 血条，走廊与起点不显示 */
+  private roomStatus(): { text: string; color: string } | null {
+    const w = this.world;
+    const room = w.currentRoom;
+    if (!room) return null;
+    if (room.type === RoomType.Boss) return null;
+    if (!room.cleared) return { text: '战斗中', color: Palette.red4 };
+    if (room.type === RoomType.Shop) return { text: '商店', color: Palette.blue4 };
+    if (room.type === RoomType.Treasure) return { text: '宝箱', color: THEME.accent };
+    if (room.type === RoomType.Normal || room.type === RoomType.Elite) return { text: '已清', color: Palette.green4 };
+    return null;
+  }
+
+  /** 精英怪血条（第 8 批 U2）：当前房间有存活精英时在顶部居中显示小号血条，颜色随词条（狂战赤红 / 铁甲钢蓝 / 普通精英文金） */
+  private drawEliteBar(ctx: CanvasRenderingContext2D, touch: boolean): void {
+    const w = this.world;
+    const room = w.currentRoom;
+    if (!room || room.type === RoomType.Boss) return;
+    let elite: IEnemy | null = null;
+    for (let i = 0; i < w.enemies.length; i++) {
+      const e = w.enemies[i];
+      if (e.elite && !e.boss && e.alive && e.state !== 'dead' && e.roomId === room.id) {
+        elite = e;
+        break;
+      }
+    }
+    if (!elite) return;
+    const tint = eliteTint(elite);
+    const y = touch ? 54 : 28;
+    const bw = 132;
+    const x = Math.floor((LOGICAL_W - bw) / 2);
+    ctx.globalAlpha = 0.55;
+    PixelRenderer.fillRect(ctx, x - 10, y - 2, bw + 20, 24, '#06050a');
+    ctx.globalAlpha = 1;
+    text(ctx, `精英 · ${elite.def.name}`, LOGICAL_W / 2, y, { align: 'center', color: tint });
+    meter(ctx, x, y + 12, bw, 6, Math.max(0, elite.hp / elite.maxHp), tint, '#1b1826', Palette.white);
   }
 
   /** 连击提示：小地图下方（左上区域，避开 Boss 血条与提示横幅）；连击 ≥ 2 时显示，末尾 0.5 秒闪烁。

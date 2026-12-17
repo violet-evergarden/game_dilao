@@ -10,7 +10,7 @@ import { PixelFont } from '../renderer/PixelFont';
 import { PixelRenderer } from '../renderer/PixelRenderer';
 import { MenuList } from './MenuList';
 import { THEME } from './theme';
-import { divider, panel, text } from './UIKit';
+import { button, divider, panel, pointer, text } from './UIKit';
 
 /** 背景里站场的角色（主角用正面高清精灵） */
 const ACTORS = ['player_front', 'slime', 'ghost', 'guard'];
@@ -35,6 +35,10 @@ export class MainMenu implements IScreen {
   private soulsText = '';
   private hasSave = false;
   private saveText = '';
+  /** 入场动画计时（秒）：标题滑入 / 徽记淡入（第 8 批 U1） */
+  private enterT = 0;
+  /** 制作人员浮层是否打开 */
+  private credits = false;
 
   constructor(private readonly world: IWorld, private readonly input: IInput) {
     this.list = new MenuList(world);
@@ -43,6 +47,8 @@ export class MainMenu implements IScreen {
   }
 
   onShow(): void {
+    this.enterT = 0;
+    this.credits = false;
     const save = this.world.save;
     this.hasSave = save.hasSave();
     this.saveText = '';
@@ -59,10 +65,13 @@ export class MainMenu implements IScreen {
       { label: '灵魂祭坛', action: () => this.world.events.emit('cmd:meta') },
       { label: '游戏设置', action: () => this.world.events.emit('cmd:settings') },
       { label: '操作说明', action: () => this.world.events.emit('cmd:help') },
+      { label: '制作人员', action: () => { this.credits = true; } },
     ]);
+    // 说明：F1 图鉴 / 成就、F3 选择存档 的主菜单入口将在后续批次接入本列表下方预留的次级按钮区
   }
 
   update(dt: number): void {
+    this.enterT = Math.min(2, this.enterT + dt);
     for (let i = 0; i < this.anims.length; i++) this.world.anim.update(this.anims[i], dt);
   }
 
@@ -141,19 +150,51 @@ export class MainMenu implements IScreen {
     }
     ctx.globalAlpha = 1;
 
-    // ---- 标题 ----
-    ctx.globalAlpha = 0.55;
+    // ---- 标题（入场滑入 + 两侧纹章徽记 + 流光星点，第 8 批 U1） ----
+    const enter = Math.min(1, this.enterT / 0.55);
+    const ease = 1 - (1 - enter) * (1 - enter);
+    const ty = Math.round((1 - ease) * -28);
+    ctx.globalAlpha = 0.55 * ease;
     PixelRenderer.fillRect(ctx, 0, 22, LOGICAL_W, 72, '#06050a');
-    ctx.globalAlpha = 1;
-    PixelFont.draw(ctx, '深渊地牢', LOGICAL_W / 2 + 4, 36, { color: Palette.red1, align: 'center', scale: 5 });
-    PixelFont.draw(ctx, '深渊地牢', LOGICAL_W / 2 + 2, 34, { color: Palette.black, align: 'center', scale: 5 });
-    PixelFont.draw(ctx, '深渊地牢', LOGICAL_W / 2, 31, { color: Palette.gold4, align: 'center', scale: 5 });
-    PixelFont.draw(ctx, '深渊地牢', LOGICAL_W / 2, 32, { color: THEME.accent, align: 'center', scale: 5 });
+    ctx.globalAlpha = ease;
+    // 两侧金冠盾徽（轻微上下浮动）
+    const crestBob = Math.round(Math.sin(t * 2.2) * 1.5);
+    sp.draw(ctx, 'ui_crest', LOGICAL_W / 2 - 154, 54 + ty + crestBob, { scale: 2 });
+    sp.draw(ctx, 'ui_crest', LOGICAL_W / 2 + 154, 54 + ty - crestBob, { scale: 2 });
+    // 徽记旁的小星点
+    const tw = Math.floor(t * 3) % 2 === 0 ? 1 : 0;
+    ctx.fillStyle = Palette.gold4;
+    ctx.fillRect(LOGICAL_W / 2 - 170, 44 + ty + tw, 2, 2);
+    ctx.fillRect(LOGICAL_W / 2 + 168, 44 + ty + (1 - tw), 2, 2);
+    PixelFont.draw(ctx, '深渊地牢', LOGICAL_W / 2 + 4, 36 + ty, { color: Palette.red1, align: 'center', scale: 5 });
+    PixelFont.draw(ctx, '深渊地牢', LOGICAL_W / 2 + 2, 34 + ty, { color: Palette.black, align: 'center', scale: 5 });
+    PixelFont.draw(ctx, '深渊地牢', LOGICAL_W / 2, 31 + ty, { color: Palette.gold4, align: 'center', scale: 5 });
+    PixelFont.draw(ctx, '深渊地牢', LOGICAL_W / 2, 32 + ty, { color: THEME.accent, align: 'center', scale: 5 });
+    // 标题流光：每 3.2 秒一颗十字星点沿标题上缘划过
+    const sweep = (t % 3.2) / 3.2;
+    if (sweep < 0.4 && enter >= 1) {
+      const k = sweep / 0.4;
+      const sx = Math.round(196 + k * 250);
+      const syy = 40 + Math.round(Math.sin(k * Math.PI) * 10);
+      ctx.fillStyle = Palette.gold4;
+      ctx.fillRect(sx, syy, 2, 2);
+      ctx.fillRect(sx - 2, syy + 1, 6, 1);
+      ctx.fillRect(sx + 1, syy - 2, 1, 6);
+    }
+    ctx.globalAlpha = ease;
     divider(ctx, 150, 100, 340);
     // 副标题（两侧骷髅装饰）
-    sp.draw(ctx, 'ui_skull', LOGICAL_W / 2 - 92, 112);
-    sp.draw(ctx, 'ui_skull', LOGICAL_W / 2 + 92, 112);
-    text(ctx, '像 素 地 牢 冒 险', LOGICAL_W / 2, 106, { align: 'center', color: THEME.textDim });
+    const sy = ty * 0.4;
+    sp.draw(ctx, 'ui_skull', LOGICAL_W / 2 - 92, 112 + sy);
+    sp.draw(ctx, 'ui_skull', LOGICAL_W / 2 + 92, 112 + sy);
+    text(ctx, '像 素 地 牢 冒 险', LOGICAL_W / 2, 106 + sy, { align: 'center', color: THEME.textDim });
+    ctx.globalAlpha = 1;
+
+    // 制作人员浮层打开时接管输入与绘制
+    if (this.credits) {
+      this.drawCredits(ctx);
+      return;
+    }
 
     // ---- 菜单按钮 ----
     this.list.run(ctx, this.input);
@@ -182,4 +223,42 @@ export class MainMenu implements IScreen {
       text(ctx, 'v0.3 · Three.js', LOGICAL_W - 8, 346, { align: 'right', color: '#5a5670' });
     }
   }
+  /** 制作人员浮层（第 8 批 U1）：Esc / 回车 / 返回按钮关闭 */
+  private drawCredits(ctx: CanvasRenderingContext2D): void {
+    const p = pointer(this.input);
+    const w = 384;
+    const h = 236;
+    const x = Math.floor((LOGICAL_W - w) / 2);
+    const y = Math.floor((LOGICAL_H - h) / 2);
+    ctx.globalAlpha = 0.66;
+    ctx.fillStyle = '#06050a';
+    ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
+    ctx.globalAlpha = 1;
+    panel(ctx, x, y, w, h);
+    PixelRenderer.fillRect(ctx, x + 1, y + 1, w - 2, 28, THEME.panelRaised);
+    PixelRenderer.fillRect(ctx, x + 2, y + 2, w - 4, 1, '#463c5c');
+    PixelRenderer.fillRect(ctx, x + 2, y + 29, w - 4, 1, THEME.border);
+    PixelRenderer.fillRect(ctx, x + 2, y + 30, w - 4, 1, '#0d0b14');
+    PixelFont.draw(ctx, '制作人员', LOGICAL_W / 2 + 2, y + 6, { color: Palette.brown1, align: 'center', scale: 2 });
+    PixelFont.draw(ctx, '制作人员', LOGICAL_W / 2, y + 4, { color: THEME.accent, align: 'center', scale: 2 });
+    const lines: [string, string][] = [
+      ['作品', '深渊地牢 · 像素地牢冒险'],
+      ['制作', '设计 · 程序 · 美术 · 音频均由代码生成'],
+      ['世界渲染', 'Canvas 2D + Three.js 正交像素层'],
+      ['界面与文字', '自绘像素 UI + 系统字体二值化像素字'],
+      ['灵感来源', '经典 2D 像素 Roguelike 地牢游戏'],
+      ['致谢', '每一位踏入深渊的冒险者'],
+    ];
+    for (let i = 0; i < lines.length; i++) {
+      const ly = y + 44 + i * 23;
+      text(ctx, lines[i][0], x + 22, ly, { color: THEME.textMuted });
+      text(ctx, lines[i][1], x + 152, ly, { color: THEME.text });
+    }
+    PixelRenderer.fillRect(ctx, x + 18, y + h - 48, w - 36, 1, '#2a2436');
+    if (button(ctx, p, LOGICAL_W / 2 - 45, y + h - 38, 90, 22, '返回', { primary: true }) || this.input.state.cancel || this.input.state.confirm) {
+      this.credits = false;
+      this.input.consumeEdges();
+    }
+  }
+
 }

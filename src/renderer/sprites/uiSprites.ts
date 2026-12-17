@@ -453,6 +453,26 @@ const SLOT_SEL = slotRows('F', 'J');
 
 /* ---------------------------------------------------------------- 导出 */
 
+/** 主菜单纹章（16×16）：金冠 + 红宝石盾徽（第 8 批 U1） */
+const CREST = [
+  '..0..........0..',
+  '.0J0........0J0.',
+  '.0JF0.0000.0FJ0.',
+  '..0JF0JLLJ0FJ0..',
+  '..0JFF0JJ0FFJ0..',
+  '...0JJFFFFJJ0...',
+  '...0FEEEEEEF0...',
+  '..0FEFFhhFFEF0..',
+  '..0FEF0hh0FEF0..',
+  '..0FEFFhhFFEF0..',
+  '..0FFEFhhFEFF0..',
+  '...0FFFEEFFF0...',
+  '....0FFEEFF0....',
+  '.....0FFFF0.....',
+  '......0EE0......',
+  '.......00.......',
+];
+
 export const UI_SPRITES: SpriteDef[] = [
   anchored('ui_heart_full', HEART_FULL, 4, 4),
   anchored('ui_heart_half', HEART_HALF, 4, 4),
@@ -492,6 +512,7 @@ export const UI_SPRITES: SpriteDef[] = [
   icon('ui_fullscreen', FULLSCREEN),
   icon('ui_shake', SHAKE),
   icon('ui_numbers', NUMBERS),
+  icon('ui_crest', CREST),
   anchored('ui_slot', SLOT, 0, 0),
   anchored('ui_slot_sel', SLOT_SEL, 0, 0),
 ];
