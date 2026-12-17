@@ -35,6 +35,18 @@ const COLOR_SUMMON = '#8ee8d0'; // Palette.teal4
 const COLOR_AOE = '#ffb066';
 
 /** 各伤害类型的飘字颜色（导出供 HUD / 测试引用） */
+/** 按敌人类型的命中粒子（第 8 批 V6）：黏液怪 → 绿色黏液，骷髅 / 骸骨领主 → 骨屑，幽灵 / 深渊之主 → 幽蓝鬼火，弓手 / 守卫 → 血花 */
+const HIT_BURST_BY_DEF: Record<string, FxKind> = {
+  slime: 'goo',
+  skeleton: 'bone',
+  ghost: 'wisp',
+  archer: 'blood',
+  guard: 'blood',
+  boss_slime: 'goo',
+  boss_bone: 'bone',
+  boss_abyss: 'wisp',
+};
+
 export const DAMAGE_TEXT_COLORS = {
   normal: COLOR_DAMAGE,
   crit: COLOR_CRIT,
@@ -126,7 +138,10 @@ export class DamageSystem implements IDamageSystem {
     if (world.settings.damageNumbers) {
       world.fx.text(enemy.x, enemy.y - enemy.hh - 6, String(final), crit ? COLOR_CRIT : textColor, crit);
     }
+    // 按敌人类型的命中粒子（第 8 批 V6）：与主爆点叠加，持续伤害不触发
+    const typeBurst = isDot ? undefined : HIT_BURST_BY_DEF[enemy.def.id];
     if (crit) {
+      if (typeBurst) world.fx.burst(typeBurst, enemy.x, enemy.y);
       world.fx.burst('crit', enemy.x, enemy.y);
       world.fx.ring(enemy.x, enemy.y, 11, COLOR_CRIT, 0.16);
       world.audio.play('crit');
@@ -135,8 +150,9 @@ export class DamageSystem implements IDamageSystem {
         // 持续伤害只留极小的元素粒子
         if (info.status === 'poison') world.fx.burst('poison', enemy.x, enemy.y);
         else world.fx.burst('ember', enemy.x, enemy.y);
-      } else if (fb.burst) {
-        world.fx.burst(fb.burst, enemy.x, enemy.y);
+      } else {
+        if (typeBurst) world.fx.burst(typeBurst, enemy.x, enemy.y);
+        if (fb.burst) world.fx.burst(fb.burst, enemy.x, enemy.y);
       }
       if (fb.ringRadius > 0) world.fx.ring(enemy.x, enemy.y, fb.ringRadius, fb.ringColor, fb.ringDuration);
       if (fb.sound) world.audio.play(fb.sound);

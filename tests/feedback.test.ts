@@ -7,6 +7,7 @@ import { DAMAGE_TEXT_COLORS, DamageSystem } from '../src/combat/DamageSystem';
 import { WeaponSystem } from '../src/combat/WeaponSystem';
 import { COMBO_WINDOW, HIT_INVULN } from '../src/core/contracts';
 import { hurtFlashColor, hurtRing, invulnBlinkAlpha, INVULN_BLINK_ALPHA, PLAYER_HURT_FLASH } from '../src/renderer/feedback';
+import { ENEMY_DEFS } from '../src/data/enemies';
 import { makeEnemy, makePlayer, makeWorld, wire } from './helpers/fakeWorld';
 
 function setup() {
@@ -49,7 +50,11 @@ describe('战斗反馈分级', () => {
     damage.damageEnemy(e, 5, { kind: 'melee' });
     expect(world.calls.audio).toEqual(['hit']);
     expect(stops).toEqual([0.03]);
-    expect(world.logs.bursts).toEqual([{ kind: 'hit', x: 0, y: 0 }]);
+    // 史莱姆：先溅出绿色黏液（按敌人类型的命中粒子），再叠加通用命中爆点
+    expect(world.logs.bursts).toEqual([
+      { kind: 'goo', x: 0, y: 0 },
+      { kind: 'hit', x: 0, y: 0 },
+    ]);
     expect(world.logs.texts[0]).toMatchObject({ color: DAMAGE_TEXT_COLORS.normal, big: false });
     expect(world.player.combo).toBe(1);
     expect(world.player.comboTimer).toBe(COMBO_WINDOW);
@@ -69,7 +74,7 @@ describe('战斗反馈分级', () => {
     damage.damageEnemy(e, 5, { kind: 'melee', crit: true });
     expect(world.calls.audio).toEqual(['crit']);
     expect(stops).toEqual([0.06]);
-    expect(world.logs.bursts.map((b) => b.kind)).toEqual(['crit']);
+    expect(world.logs.bursts.map((b) => b.kind)).toEqual(['goo', 'crit']);
     expect(world.logs.rings.length).toBe(1);
     expect(world.logs.texts[0]).toMatchObject({ color: DAMAGE_TEXT_COLORS.crit, big: true });
     expect(world.player.combo).toBe(1);
@@ -83,7 +88,7 @@ describe('战斗反馈分级', () => {
     damage.damageEnemy(e, 5, { kind: 'aoe' });
     expect(world.logs.texts[0].color).toBe(DAMAGE_TEXT_COLORS.aoe);
     expect(world.logs.rings.length).toBe(1);
-    expect(world.logs.bursts[0].kind).toBe('spark');
+    expect(world.logs.bursts.map((b) => b.kind)).toEqual(['goo', 'spark']);
     expect(stops).toEqual([0.05]);
     // 反伤：淡紫飘字、不播打击音、不顿帧
     const audioBefore = world.calls.audio.length;
@@ -96,6 +101,28 @@ describe('战斗反馈分级', () => {
     expect(world.logs.texts[2].color).toBe(DAMAGE_TEXT_COLORS.summon);
     expect(world.logs.bursts[world.logs.bursts.length - 1].kind).toBe('magic');
     expect(stops).toEqual([0.05]);
+  });
+
+  it('按敌人类型的命中粒子：黏液→goo、骷髅→bone、幽灵→wisp、弓手 / 守卫→blood；持续伤害不触发', () => {
+    const { world, damage } = setup();
+    const cases: [keyof typeof ENEMY_DEFS, string][] = [
+      ['slime', 'goo'],
+      ['skeleton', 'bone'],
+      ['ghost', 'wisp'],
+      ['archer', 'blood'],
+      ['guard', 'blood'],
+    ];
+    for (const [defId, kind] of cases) {
+      world.logs.bursts.length = 0;
+      const e = makeEnemy(1, 0, 0, { def: ENEMY_DEFS[defId] });
+      damage.damageEnemy(e, 1, { kind: 'melee' });
+      expect(world.logs.bursts.map((b) => b.kind), defId).toEqual([kind, 'hit']);
+    }
+    // 持续伤害不触发类型粒子
+    world.logs.bursts.length = 0;
+    const sk = makeEnemy(2, 0, 0, { def: ENEMY_DEFS.skeleton });
+    damage.damageEnemy(sk, 1, { kind: 'dot', status: 'burn' });
+    expect(world.logs.bursts.map((b) => b.kind)).toEqual(['ember']);
   });
 
   it('精英击杀：金色大环 + 暴击爆点 + 弹提示；普通击杀不弹提示', () => {

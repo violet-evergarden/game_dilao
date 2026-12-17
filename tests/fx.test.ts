@@ -3,6 +3,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { FxSystem } from '../src/systems/FxSystem';
+import type { FxSink } from '../src/systems/FxSystem';
 import { makeWorld, wire } from './helpers/fakeWorld';
 
 function fakeCtx(): CanvasRenderingContext2D {
@@ -85,6 +86,50 @@ describe('FxSystem', () => {
     fx.clear();
     expect(fx.particleCount).toBe(0);
     expect(fx.telegraphCount).toBe(0);
+  });
+
+  it('预警触发瞬间在落点 / 末端闪出一圈白金色扩散环（第 8 批 V6）', () => {
+    const { fx } = setup();
+    const rings: [number, number, number, string][] = [];
+    const sink: FxSink = {
+      dot() {},
+      text() {},
+      line() {},
+      circleFill() {},
+      telegraphLine() {},
+      ring(x, y, r, color) {
+        rings.push([x, y, r, color]);
+      },
+    };
+    fx.telegraphCircle(10, 20, 12, 0.2);
+    fx.telegraphLine(0, 0, 40, 8, 8, 0.2);
+    fx.renderWith(sink, 0, 0);
+    expect(rings.some(([, , , c]) => c === '#fff0a0')).toBe(false);
+    rings.length = 0;
+    fx.update(0.25); // 两个预警同时到期
+    fx.renderWith(sink, 0, 0);
+    const flashes = rings.filter(([, , , c]) => c === '#fff0a0');
+    expect(flashes).toHaveLength(2);
+    // 后台按倒序遍历到期预警，顺序不固定：按位置找
+    const circleFlash = flashes.find(([x, y]) => x === 10 && y === 20);
+    const lineFlash = flashes.find(([x, y]) => x === 40 && y === 8);
+    expect(circleFlash).toBeDefined(); // 圆形：落点
+    expect(lineFlash).toBeDefined(); // 直线：末端
+    // 圆环扩散从 30% 半径起步（11 → 3、9 → 3），随后逐帧长大
+    expect(circleFlash![2]).toBe(3); // round(max(6, round(12 × 0.9)) × 0.3)
+    expect(lineFlash![2]).toBe(3); // round(max(6, round(半宽 4 × 2.2)) × 0.3)
+    // 预警本体已移除，不再画红色轮廓
+    expect(rings.some(([, , , c]) => c === '#d1403f' || c === '#f0705a')).toBe(false);
+  });
+
+  it('新预设：goo / bone / wisp 的粒子数分别为 6 / 5 / 6', () => {
+    const { fx } = setup();
+    fx.burst('goo', 0, 0);
+    expect(fx.particleCount).toBe(6);
+    fx.burst('bone', 0, 0);
+    expect(fx.particleCount).toBe(11);
+    fx.burst('wisp', 0, 0);
+    expect(fx.particleCount).toBe(17);
   });
 
   it('render 绘制粒子、圆环、刀光与预警（不含飘字）不抛错', () => {

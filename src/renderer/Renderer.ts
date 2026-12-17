@@ -338,7 +338,7 @@ export class Renderer implements IRenderer {
     cut(pSX, pLightY, pr, 0.96);
     addGlow(pSX, pLightY, pr * 0.95, p.charging ? '#8ee8d0' : th.playerGlow, p.charging ? 0.14 : 0.1);
 
-    // 视野内的火把（轻微摇曳的暖光 + 辉光）
+    // 视野内的火把（轻微摇曳的暖光 + 辉光）与墙根蜡烛（小号暖光，第 8 批 V6）
     const map = world.dungeon.tileMap;
     const tx0 = Math.max(0, Math.floor(camX / TILE));
     const ty0 = Math.max(0, Math.floor(camY / TILE));
@@ -346,18 +346,29 @@ export class Renderer implements IRenderer {
     const ty1 = Math.min(map.height - 1, Math.floor((camY + LOGICAL_H - 1) / TILE));
     for (let ty = ty0; ty <= ty1; ty++) {
       for (let tx = tx0; tx <= tx1; tx++) {
-        if (map.decor[map.index(tx, ty)] !== TORCH_DECOR) continue;
-        if (map.get(tx, ty) !== TileType.Wall) continue;
-        if (!world.fog.isVisible(tx, ty)) continue;
-        const flicker = 1 + Math.sin(t * 11 + tx * 2.3 + ty * 1.7) * 0.08 + Math.sin(t * 23 + tx) * 0.04;
-        const lx = tx * TILE + 8 - camX;
-        const ly = ty * TILE + 10 - camY;
-        cut(lx, ly, TORCH_LIGHT_RADIUS * flicker, 0.9);
-        addGlow(lx, ly - 2, TORCH_LIGHT_RADIUS * 0.85 * flicker, th.torchGlow, 0.22 * flicker);
+        const i2 = map.index(tx, ty);
+        const tile = map.get(tx, ty);
+        if (tile === TileType.Wall) {
+          if (map.decor[i2] !== TORCH_DECOR) continue;
+          if (!world.fog.isVisible(tx, ty)) continue;
+          const flicker = 1 + Math.sin(t * 11 + tx * 2.3 + ty * 1.7) * 0.08 + Math.sin(t * 23 + tx) * 0.04;
+          const lx = tx * TILE + 8 - camX;
+          const ly = ty * TILE + 10 - camY;
+          cut(lx, ly, TORCH_LIGHT_RADIUS * flicker, 0.9);
+          addGlow(lx, ly - 2, TORCH_LIGHT_RADIUS * 0.85 * flicker, th.torchGlow, 0.22 * flicker);
+        } else if (tile === TileType.Floor && map.decor[i2] === 0 && map.variant[i2] % 97 === 0 && map.get(tx, ty - 1) === TileType.Wall) {
+          // 蜡烛：与 buildChunk 自动点缀同一条件（墙根、无其它装饰、哈希 % 97 === 0）→ 给一小圈呼吸暖光
+          if (!world.fog.isVisible(tx, ty)) continue;
+          const flicker = 1 + Math.sin(t * 9 + tx * 1.7 + ty * 2.1) * 0.12;
+          const lx = tx * TILE + 8 - camX;
+          const ly = ty * TILE + 8 - camY;
+          cut(lx, ly, 22 * flicker, 0.5);
+          addGlow(lx, ly - 2, 20 * flicker, '#ffb85c', 0.16 * flicker);
+        }
       }
     }
 
-    // 交互物：传送门（紫色微光）、未使用的神龛（微弱光点）
+    // 交互物：传送门（紫色微光）、未开宝箱（金色呼吸光）、未使用的神龛（微光 + 挖亮）
     for (const it of world.interactables) {
       if (!world.fog.isVisibleAt(it.x, it.y)) continue;
       const sx = it.x - camX;
@@ -365,10 +376,18 @@ export class Renderer implements IRenderer {
       if ('targetFloor' in it) {
         cut(sx, sy, 46 + Math.sin(t * 5) * 4, 0.85);
         addGlow(sx, sy, 48, '#b07cf0', 0.24);
+      } else if ('opened' in it && 'rarity' in it) {
+        const chest = it as { opened: boolean };
+        if (!chest.opened) {
+          const pulse = 1 + Math.sin(t * 3 + it.x * 0.1) * 0.12;
+          cut(sx, sy, 26 * pulse, 0.5);
+          addGlow(sx, sy - 4, 26 * pulse, '#ffd24a', 0.16);
+        }
       } else if ('used' in it && 'kind' in it) {
         const shrine = it as { used: boolean; kind: string };
         if (!shrine.used) {
           const col = shrine.kind === 'altar' ? '#e85aa8' : shrine.kind === 'cup' || shrine.kind === 'forge' ? '#ffd24a' : '#8ee8d0';
+          cut(sx, sy, 24, 0.42);
           addGlow(sx, sy - 4, 26 + Math.sin(t * 2.5) * 3, col, 0.16);
         }
       }
@@ -943,6 +962,14 @@ export class Renderer implements IRenderer {
         PixelRenderer.circle(this.ctx, rx, ry + e.hh - 2, Math.round(hr.radius), PLAYER_HURT_FLASH, false);
         this.ctx.globalAlpha = 1;
       }
+    }
+
+    // 能量护盾罩（第 8 批 V6）：有护盾层数时人物周围浮现青色脉动光环
+    if (isPlayer && world.player.shield > 0 && !world.player.dead) {
+      const pulse = Math.sin(world.time.elapsed * 5);
+      this.ctx.globalAlpha = 0.55 + 0.2 * pulse;
+      PixelRenderer.circle(this.ctx, rx, ry - jump, Math.round(17 + pulse * 1.5), '#73a9f2', false);
+      this.ctx.globalAlpha = 1;
     }
 
     // 玩家使用三向高清精灵表：攻击 / 施法 / 攻击姿态时朝瞄准方向，其余跟随移动方向

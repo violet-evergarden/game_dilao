@@ -102,6 +102,8 @@ export class Player extends Entity implements IPlayer {
   private readonly world: IWorld;
   /** 生命回复累计器（每满 1 点回复 1 点生命） */
   private regenAcc = 0;
+  /** 本次蓄力是否已经放过蓄满闪光（第 8 批 V6） */
+  private chargeFlashed = false;
 
   constructor(world: IWorld) {
     super();
@@ -290,22 +292,32 @@ export class Player extends Entity implements IPlayer {
     if (!this.charging && state.skillDown && this.skillCooldown <= 0) {
       this.charging = true;
       this.chargeTime = 0;
+      this.chargeFlashed = false;
     }
     if (this.charging) {
       if (state.skillHeld) {
         this.chargeTime = Math.min(SWORD_WAVE_MAX_CHARGE, this.chargeTime + dt);
-        // 蓄力时周身冒出光点（蓄满后变成金色）
-        if (this.world.time.frame % 5 === 0) {
-          const t = this.chargeTime / SWORD_WAVE_MAX_CHARGE;
-          const a = this.chargeTime * 4.2 + this.y * 0.02;
-          const rr = 13 + t * 10;
-          this.world.fx.trail(this.x + Math.cos(a) * rr, this.y + Math.sin(a) * rr, t >= 1 ? CHARGE_COLOR_FULL : CHARGE_COLOR);
+        const t = this.chargeTime / SWORD_WAVE_MAX_CHARGE;
+        // 蓄力粒子汇聚（第 8 批 V6）：两粒对称光点沿相反方向旋转、半径由外向内收拢（26 → 14），蓄满变金
+        if (this.world.time.frame % 4 === 0) {
+          const a = this.chargeTime * 6.5 + this.y * 0.02;
+          const rr = 26 - t * 12;
+          const col = t >= 1 ? CHARGE_COLOR_FULL : CHARGE_COLOR;
+          this.world.fx.trail(this.x + Math.cos(a) * rr, this.y + Math.sin(a) * rr, col);
+          this.world.fx.trail(this.x + Math.cos(a + Math.PI) * rr, this.y + Math.sin(a + Math.PI) * rr, col);
+        }
+        // 蓄满瞬间一次金色闪光（每次蓄力只触发一次）
+        if (t >= 1 && !this.chargeFlashed) {
+          this.chargeFlashed = true;
+          this.world.fx.ring(this.x, this.y, 18, '#fff0a0', 0.25);
+          this.world.fx.burst('crit', this.x, this.y);
         }
       }
       if (state.skillUp || !state.skillHeld) {
         const charge = this.chargeTime;
         this.charging = false;
         this.chargeTime = 0;
+        this.chargeFlashed = false;
         this.skillCooldown = this.skillCooldownMax;
         this.world.weapons.castWeaponSkill(charge);
       }
@@ -355,11 +367,15 @@ export class Player extends Entity implements IPlayer {
 
     let remaining = amount;
 
-    // 护盾：1 层抵消 1 点伤害
+    // 护盾：1 层抵消 1 点伤害；吸收时迸出蓝色护盾环与碎光（第 8 批 V6）
     if (this.shield > 0) {
       const absorbed = Math.min(this.shield, remaining);
       this.shield -= absorbed;
       remaining -= absorbed;
+      if (absorbed > 0) {
+        this.world.fx.burst('shield', this.x, this.y);
+        this.world.fx.ring(this.x, this.y, 14, '#73a9f2', 0.25);
+      }
     }
 
     // 受伤打断连击
@@ -400,6 +416,8 @@ export class Player extends Entity implements IPlayer {
     this.hp = Math.min(this.stats.maxHp, this.hp + amount);
     const healed = this.hp - before;
     if (healed > 0) {
+      // 治疗光环（第 8 批 V6）：一次回复 ≥ 2 点生命时脚下扩散一圈绿色治疗环（1 点的再生跳字不刷屏）
+      if (healed >= 2) this.world.fx.ring(this.x, this.y, 15, '#8fd65a', 0.35);
       this.world.events.emit('player:heal', { amount: healed });
     }
     return healed;
@@ -430,6 +448,7 @@ export class Player extends Entity implements IPlayer {
     this.attackPose = 0;
     this.charging = false;
     this.chargeTime = 0;
+    this.chargeFlashed = false;
     this.skillCooldown = 0;
     this.viewDir = 'down';
   }

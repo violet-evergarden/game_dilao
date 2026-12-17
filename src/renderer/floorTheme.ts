@@ -111,10 +111,11 @@ export function floorTheme(floor: number): FloorThemeDef {
   return FLOOR_THEMES[floor] ?? FLOOR_THEMES[1];
 }
 
-/** 当前房间的氛围色：Boss 房用该层 Boss 的场地色调、商店房偏暖、其余用楼层默认夜色 */
+/** 当前房间的氛围色：Boss 房用该层 Boss 的场地色调、商店房偏暖、精英房偏暗红、其余用楼层默认夜色 */
 export function roomAmbient(theme: FloorThemeDef, roomType: number | null): string {
   if (roomType === RoomType.Boss) return theme.bossAmbient;
   if (roomType === RoomType.Shop) return 'rgba(18, 10, 12, 0.44)';
+  if (roomType === RoomType.Elite) return 'rgba(22, 10, 16, 0.50)';
   return theme.ambient;
 }
 

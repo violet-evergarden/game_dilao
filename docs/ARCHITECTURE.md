@@ -753,3 +753,16 @@ menu ──新游戏/继续──▶ playing ◀──▶ paused
 - **精英房入场**：`World` 锁门时若房间类型为 `Elite`，对房内每个存活精英触发 `fx.ring(22, '#ffd24a', 0.5)` + `fx.burst('crit')`，并发出 `ui:toast`「精英房间」与轻微震屏。
 - **测试**：`tests/enemy.test.ts` 更新精英渲染断言（主精灵 + 色调覆层 2 次 drawAnim、`scale = 1.5`、`alpha 0.32`）并新增：精英词条色调区分与受击不叠色、chase 动画、史莱姆 / 骷髅预警参数（方向 / 距离 / 宽度 / 时长）、巡逻跳无预警；`tests/helpers/fakeWorld.ts` 的 `spriteDraws` 记录 `flash / scale / alpha`。
 - **分辨率评估（结论：暂缓）**：16px 怪物与 32px 主角经 V1 对照表与近两批截图确认仍是同一画风体系；升级怪物分辨率会牵动全部怪物帧（5 种 × 13 帧 = 65 帧重画）、`tests/sprites.test.ts` 尺寸期望、出生 / 碰撞观感与精英缩放，收益低于 V6 之后的 UI / 战斗 / 玩法批次；如需升级，建议放到产品完善阶段结合新怪物一起做。
+
+### 17.14 粒子与光照扩展（2026-12 第十三批，IMPLEMENTATION_PLAN V6，第一批收尾）
+
+- **按敌人类型的命中粒子**：`contracts.ts` 的 `FxKind` 追加 `'goo' | 'bone' | 'wisp'`；`FxSystem.PRESETS` 新增对应预设（goo 6 粒绿 25–65 速带重力 110；bone 5 粒灰白带重力 140；wisp 6 粒紫蓝上浮）。`DamageSystem` 的 `HIT_BURST_BY_DEF` 把 `slime/boss_slime→goo`、`skeleton/boss_bone→bone`、`ghost/boss_abyss→wisp`、`archer/guard→blood` 映射到类型粒子，在非持续伤害命中时**先于**主爆点 / 暴击爆点叠加；DoT 不触发。
+- **预警升级**（`FxSystem`）：最后 30% 时间内进度圈（2D / `renderWith` 的 sink.ring）与直线进度边线在闪烁帧变白（`#fff0a0` / `Palette.white`）；预警到期触发时在落点（圆形，半径 `max(6, round(size·0.9))`）或末端（直线，半径 `max(6, round(半宽·2.2))`）追加一圈 `#fff0a0` 扩散环（0.18 秒），由对象池统一渲染。
+- **蓄力汇聚**（`Player.update` 蓄力段）：每 4 帧发射两粒对称 `fx.trail` 光点，角度随蓄力加速旋转、半径 `26 → 14` 向内收拢，蓄满改金色；蓄满瞬间（`t ≥ 1` 且本次蓄力尚未触发）放一次 `fx.ring(18, '#fff0a0', 0.25)` + `fx.burst('crit')`（私有字段 `chargeFlashed` 去重，松开 / `reset` 时清零）。
+- **护盾 / 治疗 / 召唤视觉**：
+  - 能量护盾罩：玩家 `shield > 0` 时两条渲染路径在人物周围画青色脉动圆环（2D `PixelRenderer.circle(17 + sin·1.5, '#73a9f2')` alpha 0.55±0.2；Three 用 `ringTex` 精灵 `z − 0.012`）。
+  - 护盾吸收：`Player.takeDamage` 护盾抵消伤害时 `fx.burst('shield')` + 14 像素蓝环。
+  - 治疗光环：`Player.heal` 一次回复 ≥ 2 点生命时 `fx.ring(15, '#8fd65a', 0.35)`（1 点再生跳不刷屏）。
+  - 召唤阵法：`World.spawnAlly` 时 `fx.ring(12, '#8ee8d0', 0.3)` + `fx.burst('magic')`。
+- **光源补齐**（`Renderer.renderLightCanvas` 与 `floorTheme.roomAmbient`）：墙根蜡烛小暖光（地板格、`decor=0`、上方为墙、`variant % 97 === 0`——与 `buildChunk` 蜡烛自动点缀同一条件，半径 22 摇曳 + `#ffb85c` 辉光）；未开宝箱金色呼吸光（半径 26 + 辉光）；未用神龛额外挖亮（半径 24）；`roomAmbient` 新增 `RoomType.Elite → 'rgba(22, 10, 16, 0.50)'` 精英房偏暗红氛围。
+- **测试**：`tests/fx.test.ts`（预警触发爆闪环、三个新预设粒子数）；`tests/feedback.test.ts`（类型粒子映射 & DoT 不触发，主爆点断言同步）；`tests/player.test.ts`（蓄满闪光只一次 + 光点汇聚半径收拢、治疗 ≥ 2 触发绿环、护盾吸收蓝环与碎光）；`tests/floorTheme.test.ts`（精英房氛围色）。

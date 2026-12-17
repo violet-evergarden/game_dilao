@@ -61,6 +61,8 @@ describe('楼层主题表（V3）', () => {
     const th = floorTheme(1);
     expect(roomAmbient(th, RoomType.Boss)).toBe(th.bossAmbient);
     expect(roomAmbient(th, RoomType.Shop)).not.toBe(th.ambient);
+    expect(roomAmbient(th, RoomType.Elite)).toBe('rgba(22, 10, 16, 0.50)');
+    expect(roomAmbient(th, RoomType.Elite)).not.toBe(th.ambient);
     expect(roomAmbient(th, RoomType.Normal)).toBe(th.ambient);
     expect(roomAmbient(th, null)).toBe(th.ambient);
   });

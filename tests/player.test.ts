@@ -367,6 +367,63 @@ describe('Player', () => {
     expect(player.anim.name).toBe('pickup');
   });
 
+  it('蓄满瞬间金色闪光只触发一次，蓄力光点由外向内汇聚（第 8 批 V6）', () => {
+    const { player, state } = makeEnv();
+    player.reset(100, 100);
+    const fx = (player['world'] as unknown as {
+      fx: { ring: ReturnType<typeof vi.fn>; burst: ReturnType<typeof vi.fn>; trail: ReturnType<typeof vi.fn> };
+    }).fx;
+    state.skillDown = true;
+    state.skillHeld = true;
+    player.update(1 / 60);
+    state.skillDown = false;
+    fx.ring.mockClear();
+    fx.burst.mockClear();
+    fx.trail.mockClear();
+    // 按住蓄力 3 秒以上
+    for (let i = 0; i < 185; i++) player.update(1 / 60);
+    expect(player.chargeTime).toBe(3);
+    const flashes = fx.ring.mock.calls.filter((c) => c[3] === '#fff0a0');
+    expect(flashes).toHaveLength(1); // 蓄满闪光每次蓄力只触发一次
+    expect(fx.burst.mock.calls.some((c) => c[0] === 'crit')).toBe(true);
+    // 汇聚光点：首次出现的光点离人物更远，末次更近（半径 26 → 14 收拢）
+    expect(fx.trail.mock.calls.length).toBeGreaterThan(10);
+    const first = fx.trail.mock.calls[0];
+    const last = fx.trail.mock.calls[fx.trail.mock.calls.length - 1];
+    expect(Math.hypot(last[0] - 100, last[1] - 100)).toBeLessThan(Math.hypot(first[0] - 100, first[1] - 100));
+    // 松开释放
+    state.skillHeld = false;
+    state.skillUp = true;
+    player.update(1 / 60);
+    state.skillUp = false;
+  });
+
+  it('治疗光环与护盾吸收反馈（第 8 批 V6）：回复 ≥ 2 点生命触发绿环，护盾吸收触发蓝色护盾环与碎光', () => {
+    const { player } = makeEnv();
+    const fx = (player['world'] as unknown as {
+      fx: { burst: ReturnType<typeof vi.fn>; ring: ReturnType<typeof vi.fn> };
+    }).fx;
+    fx.ring.mockClear();
+    fx.burst.mockClear();
+    player.hp = 5;
+    expect(player.heal(1)).toBe(1);
+    expect(fx.ring.mock.calls.some((c) => c[3] === '#8fd65a')).toBe(false); // 1 点回复不刷光环
+    expect(player.heal(2)).toBe(2);
+    expect(fx.ring.mock.calls.some((c) => c[3] === '#8fd65a')).toBe(true);
+
+    fx.ring.mockClear();
+    fx.burst.mockClear();
+    player.hp = 12;
+    player.shield = 2;
+    player.invuln = 0;
+    const dealt = player.takeDamage(2, null, 'melee');
+    expect(dealt).toBe(0);
+    expect(player.shield).toBe(0);
+    expect(player.hp).toBe(12);
+    expect(fx.burst.mock.calls.some((c) => c[0] === 'shield')).toBe(true);
+    expect(fx.ring.mock.calls.some((c) => c[3] === '#73a9f2')).toBe(true);
+  });
+
   it('闪避冷却 0.8 秒内不能再次闪避', () => {
     const { player, state, events } = makeEnv();
     const dodgeSpy = vi.fn();

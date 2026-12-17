@@ -351,6 +351,9 @@ export class World implements IWorld {
   spawnAlly(kind: AllyKind, x: number, y: number, life: number): IAlly {
     const a = new Ally(this, kind, x, y, life);
     this.allies.push(a);
+    // 召唤阵法（第 8 批 V6）：召唤点扩散一圈青色法阵环 + 魔法碎光
+    this.fx.ring(x, y, 12, '#8ee8d0', 0.3);
+    this.fx.burst('magic', x, y);
     return a;
   }
 

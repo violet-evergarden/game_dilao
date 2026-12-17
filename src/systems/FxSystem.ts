@@ -60,6 +60,10 @@ const PRESETS: Record<FxKind, BurstPreset> = {
   portal: { n: 8, colors: [Palette.purple3, Palette.purple4, Palette.teal3], speedMin: 10, speedMax: 40, lifeMin: 0.3, lifeMax: 0.6, gravity: 0, rise: 0, ring: false },
   muzzle: { n: 6, colors: [Palette.yellow3, Palette.white, Palette.yellow2], speedMin: 60, speedMax: 120, lifeMin: 0.06, lifeMax: 0.14, gravity: 0, rise: 0, ring: false },
   ember: { n: 3, colors: [Palette.orange2, Palette.orange3, Palette.yellow2], speedMin: 4, speedMax: 18, lifeMin: 0.25, lifeMax: 0.45, gravity: 0, rise: -28, ring: false },
+  // 按敌人类型的命中粒子（第 8 批 V6）：黏液怪溅出绿色黏液、骷髅掉骨屑、幽灵散出幽蓝鬼火、人形怪溅血
+  goo: { n: 6, colors: [Palette.green3, Palette.green4, Palette.green2], speedMin: 25, speedMax: 65, lifeMin: 0.2, lifeMax: 0.4, gravity: 110, rise: 0, ring: false },
+  bone: { n: 5, colors: [Palette.gray4, Palette.white, Palette.gray3], speedMin: 30, speedMax: 80, lifeMin: 0.15, lifeMax: 0.3, gravity: 140, rise: -10, ring: false },
+  wisp: { n: 6, colors: [Palette.purple4, Palette.blue5, Palette.gray3], speedMin: 15, speedMax: 45, lifeMin: 0.3, lifeMax: 0.5, gravity: 0, rise: -25, ring: false },
 };
 
 type FireFn = (() => void) | null;
@@ -370,8 +374,17 @@ export class FxSystem implements IFxSystem {
     for (let i = this.gCount - 1; i >= 0; i--) {
       this.gLife[i] -= dt;
       if (this.gLife[i] > 0) continue;
+      const kind = this.gKind[i];
+      const x0 = this.gX0[i];
+      const y0 = this.gY0[i];
+      const x1 = this.gX1[i];
+      const y1 = this.gY1[i];
+      const size = this.gSize[i];
       const fire = this.gFire[i];
       this.removeTelegraph(i);
+      // 触发瞬间的爆闪（第 8 批 V6）：圆形在落点、直线在末端各闪出一圈白金色扩散环
+      if (kind === TELEGRAPH_FIRE) this.ring(x0, y0, Math.max(6, Math.round(size * 0.9)), '#fff0a0', 0.18);
+      else this.ring(x1, y1, Math.max(6, Math.round(size * 2.2)), '#fff0a0', 0.18);
       if (fire) fire();
     }
   }
@@ -526,7 +539,7 @@ export class FxSystem implements IFxSystem {
         const cy = Math.round(this.gY0[i] - camY);
         const r = Math.round(this.gSize[i]);
         sink.circleFill(cx, cy, r, Palette.red3, 0.28);
-        sink.ring(cx, cy, Math.round(r * p), Palette.red4);
+        sink.ring(cx, cy, Math.round(r * p), blink ? '#fff0a0' : Palette.red4);
         sink.ring(cx, cy, r, edge);
       } else {
         sink.telegraphLine(
@@ -633,7 +646,7 @@ export class FxSystem implements IFxSystem {
         ctx.globalAlpha = 0.28;
         PixelRenderer.circle(ctx, cx, cy, r, Palette.red3, true);
         ctx.globalAlpha = 1;
-        PixelRenderer.circle(ctx, cx, cy, Math.round(r * p), Palette.red4, false);
+        PixelRenderer.circle(ctx, cx, cy, Math.round(r * p), blink ? Palette.white : Palette.red4, false);
         PixelRenderer.circle(ctx, cx, cy, r, edge, false);
       } else {
         const dx = this.gX1[i] - this.gX0[i];

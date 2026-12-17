@@ -1335,7 +1335,10 @@ export type FxKind =
   | 'shield'
   | 'portal'
   | 'muzzle'
-  | 'ember';
+  | 'ember'
+  | 'goo'
+  | 'bone'
+  | 'wisp';
 
 /** 特效系统：粒子、飘字、刀光、扩散环、技能预警。内部全部用对象池。 */
 export interface IFxSystem {

@@ -977,6 +977,13 @@ export class ThreeWorld implements FxSink {
         const size = (r * 2 + 2) * (64 / 56);
         this.drawCanvasSprite(this.ringTex, rx, LOGICAL_H - (ry + e.hh - 2), size, size, { z: z - 0.015, color: PLAYER_HURT_FLASH, alpha: hr.alpha });
       }
+      // 能量护盾罩（第 8 批 V6）：有护盾层数时人物周围浮现青色脉动光环（与 2D 路径一致）
+      if (world.player.shield > 0 && !world.player.dead) {
+        const pulse = Math.sin(world.time.elapsed * 5);
+        const sr = Math.round(17 + pulse * 1.5);
+        const ssize = (sr * 2 + 2) * (64 / 56);
+        this.drawCanvasSprite(this.ringTex, rx, LOGICAL_H - (ry - jump), ssize, ssize, { z: z - 0.012, color: '#73a9f2', alpha: 0.55 + 0.2 * pulse });
+      }
     }
 
     // 精英怪（第 8 批 V5，与 2D 路径 Enemy.drawElite 一致）：脚下金色脉动圆环 + 1.5 倍精灵 + 词条色调覆层
