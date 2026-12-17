@@ -59,8 +59,8 @@ function fillByBudget(
 export function planRoom(room: IRoom, floor: number): { defId: string; elite: boolean }[] {
   const result: { defId: string; elite: boolean }[] = [];
   if (room.type !== ROOM_NORMAL && room.type !== ROOM_ELITE) return result;
-  // 挑战房（第 8 批 G2）：不预先生成怪物，由 World 按波次调用 planChallengeWave
-  if (room.motif === 'challenge') return result;
+  // 挑战房（第 8 批 G2）：不预先生成怪物，由 World 按波次调用 planChallengeWave；隐藏房 / 休息房没有怪物
+  if (room.motif === 'challenge' || room.motif === 'hidden' || room.motif === 'rest') return result;
 
   const tableIdx = Math.max(0, Math.min(floor, FLOOR_SPAWN.length) - 1);
   const table = FLOOR_SPAWN[tableIdx];

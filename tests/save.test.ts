@@ -136,6 +136,18 @@ describe('SaveSystem', () => {
     expect(save.readSettings()).toEqual({ ...DEFAULT_SETTINGS, music: 0.4 });
   });
 
+  it('图鉴与成就持久化：读写往返，坏数据回落空表', () => {
+    const storage = new MemoryStorage();
+    const save = new SaveSystem(storage);
+    expect(save.readCodex()).toEqual({ entries: [], achievements: [] });
+    save.writeCodex({ entries: ['monster:slime', 'item:whetstone'], achievements: ['first_blood'] });
+    expect(save.readCodex()).toEqual({ entries: ['monster:slime', 'item:whetstone'], achievements: ['first_blood'] });
+    storage.setItem('abyss-dungeon:codex', '{bad json');
+    expect(save.readCodex()).toEqual({ entries: [], achievements: [] });
+    storage.setItem('abyss-dungeon:codex', JSON.stringify({ entries: ['a', 5, null], achievements: 'x' }));
+    expect(save.readCodex()).toEqual({ entries: ['a'], achievements: [] });
+  });
+
   it('最佳纪录读写', () => {
     const save = new SaveSystem(new MemoryStorage());
     expect(save.readBest()).toEqual({ floor: 0, level: 0, kills: 0, victory: false });

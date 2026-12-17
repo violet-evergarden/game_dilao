@@ -8,6 +8,7 @@ import type { BestRecord, ISaveSystem, SaveData, Settings } from '../core/contra
 const SAVE_KEY = `${STORAGE_PREFIX}save`;
 const SETTINGS_KEY = `${STORAGE_PREFIX}settings`;
 const BEST_KEY = `${STORAGE_PREFIX}best`;
+const CODEX_KEY = `${STORAGE_PREFIX}codex`;
 
 export const DEFAULT_SETTINGS: Settings = {
   master: 0.8,
@@ -133,4 +134,29 @@ export class SaveSystem implements ISaveSystem {
       // 忽略
     }
   }
+  /** 读取图鉴与成就（第 8 批 F1）：坏数据 / 缺字段时返回空表 */
+  readCodex(): { entries: string[]; achievements: string[] } {
+    const empty = { entries: [] as string[], achievements: [] as string[] };
+    if (!this.storage) return empty;
+    try {
+      const raw = this.storage.getItem(CODEX_KEY);
+      if (!raw) return empty;
+      const d = JSON.parse(raw) as { entries?: unknown; achievements?: unknown };
+      return {
+        entries: Array.isArray(d.entries) ? d.entries.filter((x): x is string => typeof x === 'string') : [],
+        achievements: Array.isArray(d.achievements) ? d.achievements.filter((x): x is string => typeof x === 'string') : [],
+      };
+    } catch {
+      return empty;
+    }
+  }
+
+  writeCodex(data: { entries: string[]; achievements: string[] }): void {
+    try {
+      this.storage?.setItem(CODEX_KEY, JSON.stringify({ entries: data.entries, achievements: data.achievements }));
+    } catch {
+      // 写入失败静默降级
+    }
+  }
+
 }

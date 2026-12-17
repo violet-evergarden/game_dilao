@@ -141,6 +141,8 @@ export interface GameEvents {
   'cmd:portal': { targetFloor: number };
   /** 玩家与商店货架交互：打开商店界面 */
   'shop:open': { stand: IShopStand };
+  /** 敲开隐藏房的可疑裂缝墙后发出（第 8 批 G2） */
+  'secret:found': { roomId: number; tiles: number[] };
 }
 
 export interface IEventBus {
@@ -1275,6 +1277,19 @@ export interface ISaveSystem {
   writeSettings(s: Settings): void;
   readBest(): BestRecord;
   writeBest(b: BestRecord): void;
+  /** 图鉴解锁与成就（第 8 批 F1，跨局持久） */
+  readCodex(): { entries: string[]; achievements: string[] };
+  writeCodex(data: { entries: string[]; achievements: string[] }): void;
+}
+
+/** 图鉴与成就系统的只读接口（HUD / 主菜单展示用） */
+export interface ICodexSystem {
+  isUnlocked(key: string): boolean;
+  isAchievementUnlocked(id: string): boolean;
+  unlockedCount(): number;
+  totalCount(): number;
+  achievementsUnlocked(): number;
+  achievementsTotal(): number;
 }
 
 export type SfxName =
@@ -1467,6 +1482,8 @@ export interface IWorld {
   readonly save: ISaveSystem;
   /** 永久成长（灵魂结晶 / 灵魂祭坛），跨局保留 */
   readonly meta: IMetaProgress;
+  /** 图鉴与成就（第 8 批 F1，跨局持久） */
+  readonly codex: ICodexSystem;
 
   readonly player: IPlayer;
   /** 活动列表：只遍历，不在遍历时增删（spawn 时 push，alive=false 的在帧末统一移除）。 */

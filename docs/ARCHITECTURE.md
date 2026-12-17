@@ -801,3 +801,15 @@ menu ──新游戏/继续──▶ playing ◀──▶ paused
 - **消费方**：`FxSystem.allocParticle` 按当前档位粒子上限取槽（超出覆盖环形下标）；`Renderer.renderLightCanvas` 的辉光收集上限与 `drawDust` 的粒子数、`ThreeWorld.updateDust(t, floor, dustCap)` 的点云粒子数都按档位收缩。
 - **Game 自动降级**：`trackPerf(dt)` 在每帧 `update`（playing 且无浮层）累加，每 120 帧求平均帧率存 `avgFps`；设置档位为 `auto` 时按 `nextAutoLevel` 降级并 `setAutoLevel` + 弹提示「性能不足：特效强度已自动降为…」；暴露 `qualityLevel / avgFrameFps` getter（`window.__abyss` 可读）。
 - **测试**：`tests/quality.test.ts`（档位表、effectiveQuality、nextAutoLevel、低档位下 FxSystem 粒子上限 96）。
+
+### 17.19 图鉴与成就、隐藏房与休息房（2026-12 第十八批，IMPLEMENTATION_PLAN F1 + G2 补充）
+
+- **图鉴与成就 `systems/CodexSystem.ts`（F1）**：
+  - 条目 `CODEX_ENTRIES`（61 条，key = `${kind}:${id}`）：怪物（`ENEMY_DEFS` 6）、首领（`BOSS_DEFS` 3）、武器（`WEAPON_KINDS` 6）、道具（`ITEM_DEFS` 30）、装备（`EQUIPMENT_DEFS` 16）；`unlock(kind, id)` 忽略未知 id。
+  - `attach()` 监听事件：`enemy:hurt` / `enemy:died` → 解锁怪物；`boss:spawn` → 解锁首领；`item:acquired` → 解锁道具；`equipment:changed` / `room:entered` / `floor:enter` → `scanEquipment()` 扫描已装备武器（按 kind）与护甲 / 饰品（按 baseId）；多个事件后调用 `checkAchievements()`。
+  - `ACHIEVEMENTS` 12 项（初战告捷 kills≥1、地牢清道夫 kills≥20、行云流水 maxCombo≥20、弑首者 bossKills≥1、深入深渊 floor≥3、深渊征服者 state==='victory'、腰缠万贯 gold≥200、久经沙场 level≥6、破茧成刃 持有已进化武器、收藏家 图鉴 ≥ 30、军械库 6 种武器全解锁、怪物学者 怪物 + 首领全解锁）；新解锁时 `ui:toast` + `levelup` 音效，只触发一次。
+  - 持久化：`ISaveSystem` 追加 `readCodex / writeCodex`（`SaveSystem` 写 `abyss-dungeon:codex`，`NullSave` 空实现，坏数据回落空表）；`ICodexSystem` 只读接口 + `IWorld.codex`；`World` 构造时创建并 `attach()`。
+  - 主菜单（`MainMenu`）：右下角「图鉴」（逻辑 476,326，48×18）与「成就」（528,326）按钮；`drawCodex` 浮层 470×286：六个页签（怪物 / 首领 / 武器 / 道具 / 装备 / 成就），图鉴页 5 列网格（未解锁剪影 + `???`，点击 / 悬停选中，底部详情条显示说明），成就页 12 行（`ui_check` / `ui_cross` + 名称 + 说明）与达成计数；关闭按钮 / Esc 关闭。
+- **隐藏房（G2 补充）**：`assignMotifs` 先从深度 ≥ 1 的普通叶子房（`neighbors.length === 1`）里选 1 间 `hidden`；`EnemySpawner.planRoom` 对 `hidden` / `rest` 返回空；`World.loadFloor` 将隐藏房 `cleared = true`，未发现时 `sealHiddenRoom(room)` 把它唯一门洞的门瓦片改成 `Wall` 并写 `decor = SECRET_WALL_DECOR`，在门洞中点放置 `items/SecretWall.ts`（`IInteractable`，prompt「敲击可疑的裂缝墙」，闪烁青点提示，`render` 仅 2D 路径绘制），房内中心预置 `TreasureChest`（`rollRarity(new RNG(room.seed), 0, Rarity.Rare)`，uid 复用 `chestUid`）。交互后 `SecretWall.interact` 发出 `secret:found { roomId, tiles }`（`GameEvents` 新增该事件）并移除自身；`World` 监听该事件：瓦片恢复为 `Door`、清 `decor`、`room.visited = true` + `fog.revealRoom`、`crit` 爆点 + 圆环、提示「发现隐藏房间！」、uid `${floor}-${roomId}-secret` 记入 `foundSecrets` 并 `emit('equipment:changed')` 触发自动存档。读档时若 `openedChests` 含该 uid 则保持开启并揭示。小地图 `markOf`：hidden → 暗青 `#23666b` 事件徽记；rest → 暗金 `#8a5a14` 事件徽记。
+- **休息房（G2 补充）**：`assignMotifs` 在诅咒 / 挑战之后再选 1 间普通房标 `rest`；`World.loadFloor` 置 `cleared = true`；`updateRooms` 在进入房间时若该 uid `${floor}-${roomId}-rest` 尚未在 `restUsed` 中：恢复 `max(2, ceil(maxHp × 0.3))` 生命（`player.heal`，≥ 2 点时自带治疗光环）、`fx.burst('heal')`、提示「篝火旁休整：恢复 N 点生命」；`restUsed` 并入存档 `openedChests`。
+- **测试**：`tests/codex.test.ts`（5 项）、`tests/save.test.ts` 图鉴往返、`tests/motifs.test.ts` 更新（隐藏房叶子约束、修饰互不重叠、隐藏 / 休息房不刷怪）。

@@ -26,4 +26,8 @@ export class NullSave implements ISaveSystem {
     return { floor: 0, level: 0, kills: 0, victory: false };
   }
   writeBest(): void {}
+  readCodex(): { entries: string[]; achievements: string[] } {
+    return { entries: [], achievements: [] };
+  }
+  writeCodex(): void {}
 }

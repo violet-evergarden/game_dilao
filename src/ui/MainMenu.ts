@@ -11,6 +11,8 @@ import { PixelRenderer } from '../renderer/PixelRenderer';
 import { MenuList } from './MenuList';
 import { THEME } from './theme';
 import { button, divider, panel, pointer, text } from './UIKit';
+import { ACHIEVEMENTS, CODEX_ENTRIES } from '../systems/CodexSystem';
+import type { CodexEntry, CodexKind } from '../systems/CodexSystem';
 
 /** 背景里站场的角色（主角用正面高清精灵） */
 const ACTORS = ['player_front', 'slime', 'ghost', 'guard'];
@@ -39,6 +41,11 @@ export class MainMenu implements IScreen {
   private enterT = 0;
   /** 制作人员浮层是否打开 */
   private credits = false;
+  /** 图鉴 / 成就浮层（第 8 批 F1）：null = 未打开 */
+  private codexOpen: 'codex' | 'ach' | null = null;
+  /** 图鉴当前页签与选中的条目下标 */
+  private codexTab: CodexKind | 'ach' = 'monster';
+  private codexSel = 0;
 
   constructor(private readonly world: IWorld, private readonly input: IInput) {
     this.list = new MenuList(world);
@@ -49,6 +56,9 @@ export class MainMenu implements IScreen {
   onShow(): void {
     this.enterT = 0;
     this.credits = false;
+    this.codexOpen = null;
+    this.codexTab = 'monster';
+    this.codexSel = 0;
     const save = this.world.save;
     this.hasSave = save.hasSave();
     this.saveText = '';
@@ -190,14 +200,36 @@ export class MainMenu implements IScreen {
     text(ctx, '像 素 地 牢 冒 险', LOGICAL_W / 2, 106 + sy, { align: 'center', color: THEME.textDim });
     ctx.globalAlpha = 1;
 
-    // 制作人员浮层打开时接管输入与绘制
+    // 浮层打开时接管输入与绘制
     if (this.credits) {
       this.drawCredits(ctx);
+      return;
+    }
+    if (this.codexOpen) {
+      this.drawCodex(ctx);
       return;
     }
 
     // ---- 菜单按钮 ----
     this.list.run(ctx, this.input);
+
+    // 右下角图鉴 / 成就按钮（第 8 批 F1，位于底部铭牌右侧，不占用主菜单列表几何）
+    const cp = pointer(this.input);
+    if (button(ctx, cp, 476, 326, 48, 18, '图鉴', { compact: true })) {
+      this.codexOpen = 'codex';
+      this.codexTab = 'monster';
+      this.codexSel = 0;
+      this.world.audio.play('uiOk');
+      this.input.consumeEdges();
+      return;
+    }
+    if (button(ctx, cp, 528, 326, 48, 18, '成就', { compact: true })) {
+      this.codexOpen = 'ach';
+      this.codexTab = 'ach';
+      this.world.audio.play('uiOk');
+      this.input.consumeEdges();
+      return;
+    }
 
     // 存档状态标签（有存档时显示在「继续冒险」右侧）
     if (this.hasSave && this.saveText) {
@@ -259,6 +291,107 @@ export class MainMenu implements IScreen {
       this.credits = false;
       this.input.consumeEdges();
     }
+  }
+
+  /** 图鉴 / 成就浮层（第 8 批 F1）：六个页签，未解锁条目显示剪影与 ??? */
+  private drawCodex(ctx: CanvasRenderingContext2D): void {
+    const p = pointer(this.input);
+    const codex = this.world.codex;
+    const w = 470;
+    const h = 286;
+    const x = Math.floor((LOGICAL_W - w) / 2);
+    const y = Math.floor((LOGICAL_H - h) / 2);
+    ctx.globalAlpha = 0.66;
+    ctx.fillStyle = '#06050a';
+    ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
+    ctx.globalAlpha = 1;
+    panel(ctx, x, y, w, h);
+    PixelRenderer.fillRect(ctx, x + 1, y + 1, w - 2, 28, THEME.panelRaised);
+    PixelRenderer.fillRect(ctx, x + 2, y + 2, w - 4, 1, '#463c5c');
+    PixelRenderer.fillRect(ctx, x + 2, y + 29, w - 4, 1, THEME.border);
+    PixelRenderer.fillRect(ctx, x + 2, y + 30, w - 4, 1, '#0d0b14');
+    const title = this.codexOpen === 'ach' ? '成就' : '图鉴';
+    PixelFont.draw(ctx, title, LOGICAL_W / 2, y + 6, { color: THEME.accent, align: 'center', scale: 2 });
+
+    // 页签
+    const tabs: [CodexKind | 'ach', string][] = [
+      ['monster', '怪物'],
+      ['boss', '首领'],
+      ['weapon', '武器'],
+      ['item', '道具'],
+      ['equipment', '装备'],
+      ['ach', '成就'],
+    ];
+    for (let i = 0; i < tabs.length; i++) {
+      if (button(ctx, p, x + 12 + i * 75, y + 34, 70, 18, tabs[i][1], { compact: true, selected: this.codexTab === tabs[i][0] })) {
+        this.codexTab = tabs[i][0];
+        this.codexSel = 0;
+        this.world.audio.play('uiMove');
+      }
+    }
+    const close = button(ctx, p, x + w - 58, y + 3, 52, 20, '关闭', { compact: true }) || this.input.state.cancel;
+    if (close) {
+      this.codexOpen = null;
+      this.input.consumeEdges();
+      return;
+    }
+
+    if (this.codexTab === 'ach') {
+      // 成就列表：单列 12 行，左侧勾 / 叉，名称与说明
+      for (let i = 0; i < ACHIEVEMENTS.length; i++) {
+        const a = ACHIEVEMENTS[i];
+        const got = codex.isAchievementUnlocked(a.id);
+        const ly = y + 60 + i * 16;
+        if (i % 2 === 0) {
+          ctx.globalAlpha = 0.25;
+          PixelRenderer.fillRect(ctx, x + 16, ly - 2, w - 32, 15, '#241f30');
+          ctx.globalAlpha = 1;
+        }
+        this.world.sprites.draw(ctx, got ? 'ui_check' : 'ui_cross', x + 24, ly + 4);
+        text(ctx, a.name, x + 38, ly, { color: got ? THEME.accent : THEME.textDim });
+        text(ctx, a.desc, x + 152, ly, { color: got ? THEME.text : THEME.textMuted });
+      }
+      text(ctx, `已达成 ${codex.achievementsUnlocked()}/${codex.achievementsTotal()}`, x + w - 16, y + h - 18, { align: 'right', color: THEME.textDim });
+      return;
+    }
+
+    // 图鉴条目：5 列网格，未解锁显示剪影 + ???
+    const kind = this.codexTab;
+    const list: CodexEntry[] = CODEX_ENTRIES.filter((e) => e.kind === kind);
+    if (this.codexSel >= list.length) this.codexSel = Math.max(0, list.length - 1);
+    const COLS = 5;
+    const CW = 86;
+    const CH = 28;
+    for (let i = 0; i < list.length && i < COLS * 6; i++) {
+      const e = list[i];
+      const cx = x + 16 + (i % COLS) * CW;
+      const cy = y + 58 + Math.floor(i / COLS) * CH;
+      const got = codex.isUnlocked(e.key);
+      const sel = i === this.codexSel;
+      const hovered = p.x >= cx && p.x < cx + CW - 4 && p.y >= cy && p.y < cy + CH - 2;
+      if (sel || hovered) {
+        ctx.globalAlpha = sel ? 0.5 : 0.3;
+        PixelRenderer.fillRect(ctx, cx, cy, CW - 4, CH - 2, '#2a2438');
+        ctx.globalAlpha = 1;
+      }
+      ctx.globalAlpha = got ? 1 : 0.22;
+      this.world.sprites.draw(ctx, e.sprite, cx + 10, cy + 12, { scale: 1 });
+      ctx.globalAlpha = 1;
+      text(ctx, got ? e.name : '???', cx + 22, cy + 8, { color: got ? (sel ? THEME.accent : THEME.text) : THEME.textMuted });
+      if (hovered && p.pressed) this.codexSel = i;
+    }
+    // 底部详情条
+    PixelRenderer.fillRect(ctx, x + 14, y + h - 46, w - 28, 1, '#2a2436');
+    const cur = list[this.codexSel];
+    if (cur) {
+      const got = codex.isUnlocked(cur.key);
+      text(ctx, got ? cur.name : '???', x + 18, y + h - 40, { color: got ? THEME.accent : THEME.textMuted });
+      const desc = got ? cur.desc : '尚未发现——在冒险中遇见或获得它即可解锁这条图鉴。';
+      const line1 = desc.length > 40 ? desc.slice(0, 40) : desc;
+      text(ctx, line1, x + 18, y + h - 26, { color: got ? THEME.text : THEME.textMuted });
+      if (desc.length > 40) text(ctx, desc.slice(40, 80), x + 18, y + h - 14, { color: got ? THEME.text : THEME.textMuted });
+    }
+    text(ctx, `已解锁 ${codex.unlockedCount()}/${codex.totalCount()}`, x + w - 66, y + 10, { align: 'right', color: THEME.textMuted });
   }
 
 }

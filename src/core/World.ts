@@ -4,7 +4,7 @@
  * 组装根：只有这里和 Game 知道各模块的具体实现类；其余模块只依赖 IWorld 接口。
  * 还没接入的系统先用 nulls.ts 里的空实现占位，每接入一个真实系统就在这里替换。
  */
-import { FIXED_DT, Rarity, RoomType, SAVE_VERSION, TILE } from './contracts';
+import { FIXED_DT, Rarity, RoomType, SAVE_VERSION, SECRET_WALL_DECOR, TILE, TileType } from './contracts';
 import type {
   AllyKind,
   EquipmentInstance,
@@ -48,6 +48,7 @@ import { RNG } from './RNG';
 import { EventBus } from './EventBus';
 import { Camera } from './Camera';
 import { NullSave } from './nulls';
+import { CodexSystem } from '../systems/CodexSystem';
 import { CombatSystem } from '../combat/CombatSystem';
 import { DamageSystem } from '../combat/DamageSystem';
 import { WeaponSystem } from '../combat/WeaponSystem';
@@ -69,6 +70,7 @@ import { SpikeTrap } from '../items/SpikeTrap';
 import { Portal } from '../items/Portal';
 import { Shopkeeper } from '../items/Shopkeeper';
 import { ShopStand } from '../items/ShopStand';
+import { SecretWall } from '../items/SecretWall';
 import { TreasureChest } from '../items/TreasureChest';
 import { Player } from '../entities/Player';
 import { Projectile } from '../entities/Projectile';
@@ -120,6 +122,8 @@ export class World implements IWorld {
   readonly save: ISaveSystem;
   /** 永久成长（灵魂结晶 / 灵魂祭坛） */
   readonly meta: MetaProgress = new MetaProgress();
+  /** 图鉴与成就（第 8 批 F1，跨局持久） */
+  readonly codex: CodexSystem;
 
   readonly player: Player;
   readonly enemies: IEnemy[] = [];
@@ -145,6 +149,9 @@ export class World implements IWorld {
   private challengeWave = 0;
   /** 下一波挑战怪的倒计时（秒；0 = 尚未开始倒计时） */
   private challengeNext = 0;
+  /** 已发现的隐藏房（uid `${floor}-${roomId}-secret`）与已使用的休息房（uid `${floor}-${roomId}-rest`），并入存档 openedChests（第 8 批 G2） */
+  private readonly foundSecrets = new Set<string>();
+  private readonly restUsed = new Set<string>();
   /** 当前层 Boss 是否已击败 */
   bossDefeated = false;
 
@@ -152,6 +159,7 @@ export class World implements IWorld {
     this.input = input;
     this.settings = settings;
     this.save = save;
+    this.codex = new CodexSystem(this);
     this.sprites = new SpriteManager();
     registerAllSprites(this.sprites);
     this.anim = new AnimationManager(this.sprites);
@@ -164,6 +172,27 @@ export class World implements IWorld {
     this.items = new ItemSystem(this);
     this.player = new Player(this);
     this.camera.shakeEnabled = settings.shake;
+    this.codex.attach();
+
+    // 隐藏房（第 8 批 G2）：敲开可疑裂缝墙 → 恢复门洞瓦片、揭示房间、记入存档
+    this.events.on('secret:found', ({ roomId, tiles }) => {
+      const map = this.dungeon.tileMap;
+      const mw = map.width;
+      for (const idx of tiles) {
+        map.set(idx % mw, Math.floor(idx / mw), TileType.Door);
+        map.decor[idx] = 0;
+      }
+      const room = this.dungeon.roomById(roomId);
+      if (room) {
+        room.visited = true;
+        this.fog.revealRoom(room);
+        this.fx.burst('crit', room.centerX, room.centerY);
+        this.fx.ring(room.centerX, room.centerY, 22, '#8ee8d0', 0.4);
+      }
+      this.foundSecrets.add(`${this.floor}-${roomId}-secret`);
+      this.events.emit('ui:toast', { text: '发现隐藏房间！', color: '#8ee8d0' });
+      this.events.emit('equipment:changed'); // 触发自动存档
+    });
 
     // Boss 击败：留下金色宝箱与通往下一层的传送门
     this.events.on('boss:defeated', ({ boss }) => {
@@ -205,6 +234,8 @@ export class World implements IWorld {
     this.challengeRoomId = -1;
     this.challengeWave = 0;
     this.challengeNext = 0;
+    this.foundSecrets.clear();
+    this.restUsed.clear();
     this.clearEntities();
     this.dungeon = generate(this.seed, floor);
     this.fog = new FogOfWar(this.dungeon.width, this.dungeon.height);
@@ -225,6 +256,27 @@ export class World implements IWorld {
       if (flags?.visited.has(room.id)) {
         room.visited = true;
         this.fog.revealRoom(room);
+      }
+      // 休息房 / 隐藏房（第 8 批 G2）：没有怪物，初始即视为已清
+      if (room.motif === 'rest') {
+        room.cleared = true;
+        const restUid = `${floor}-${room.id}-rest`;
+        if (flags?.openedChests.has(restUid)) this.restUsed.add(restUid);
+      } else if (room.motif === 'hidden') {
+        room.cleared = true;
+        const secretUid = `${floor}-${room.id}-secret`;
+        if (flags?.openedChests.has(secretUid)) {
+          this.foundSecrets.add(secretUid);
+          room.visited = true;
+          this.fog.revealRoom(room);
+        } else {
+          this.sealHiddenRoom(room);
+        }
+        const hcUid = chestUid(floor, room.id);
+        if (!flags?.openedChests.has(hcUid)) {
+          const rarity = rollRarity(new RNG(room.seed), 0, Rarity.Rare);
+          this.addInteractable(new TreasureChest(this, hcUid, room.centerX, room.centerY, rarity));
+        }
       }
       // 战斗房间的怪物在生成地牢时就放好；只有玩家所在房间的怪物会更新（事件房没有怪物）
       if (!room.cleared) {
@@ -439,6 +491,9 @@ export class World implements IWorld {
       else if ('entry' in it && (it as IShopStand).entry.sold) soldShop.push((it as IShopStand).uid);
       else if ('used' in it && (it as EventShrine).used) openedChests.push((it as EventShrine).uid);
     }
+    // 隐藏房发现记录与休息房使用记录并入 openedChests（第 8 批 G2）
+    for (const uid of this.foundSecrets) openedChests.push(uid);
+    for (const uid of this.restUsed) openedChests.push(uid);
     const combatRooms = (r: IRoom): boolean => r.type === RoomType.Normal || r.type === RoomType.Elite || r.type === RoomType.Boss;
     return {
       v: SAVE_VERSION,
@@ -603,6 +658,23 @@ export class World implements IWorld {
         room.active = true;
         room.visited = true;
         this.events.emit('room:entered', { room });
+        // 休息房（第 8 批 G2）：每层首次进入时恢复 30% 生命
+        if (room.motif === 'rest') {
+          const restUid = `${this.floor}-${room.id}-rest`;
+          if (!this.restUsed.has(restUid)) {
+            this.restUsed.add(restUid);
+            const p = this.player;
+            if (!p.dead) {
+              const healed = p.heal(Math.max(2, Math.ceil(p.stats.maxHp * 0.3)));
+              this.fx.ring(p.x, p.y, 18, '#8fd65a', 0.4);
+              this.fx.burst('heal', p.x, p.y);
+              this.events.emit('ui:toast', {
+                text: healed > 0 ? `篝火旁休整：恢复 ${healed} 点生命` : '篝火旁很温暖，但你状态已满',
+                color: '#8fd65a',
+              });
+            }
+          }
+        }
         if (!room.cleared && !this.lockedRooms.has(room.id)) {
           this.lockedRooms.add(room.id);
           this.dungeon.setRoomLocked(room, true);
@@ -686,6 +758,26 @@ export class World implements IWorld {
         }
       }
     }
+  }
+
+  /** 隐藏房（第 8 批 G2）：把它唯一的门洞封成一面可疑裂缝墙，并挂上可交互的 SecretWall */
+  private sealHiddenRoom(room: IRoom): void {
+    const map = this.dungeon.tileMap;
+    const mw = map.width;
+    const door = room.doors[0];
+    if (!door) return;
+    let cx = 0;
+    let cy = 0;
+    for (const idx of door.tiles) {
+      const tx = idx % mw;
+      const ty = Math.floor(idx / mw);
+      map.set(tx, ty, TileType.Wall);
+      map.decor[idx] = SECRET_WALL_DECOR;
+      cx += tx + 0.5;
+      cy += ty + 0.5;
+    }
+    // 整扇门只挂一个可交互点，放在门洞两格的中点
+    this.addInteractable(new SecretWall(this, (cx / door.tiles.length) * TILE, (cy / door.tiles.length) * TILE, room.id, door.tiles));
   }
 
   /**

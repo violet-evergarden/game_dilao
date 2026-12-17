@@ -87,6 +87,8 @@ function markOf(room: IRoom, eventRoomId: number): RoomMark {
   // 特殊房间修饰（第 8 批 G2）：诅咒房（紫底骷髅）/ 挑战房（橙红底星爆），颜色与普通战斗 / 精英区分
   if (room.motif === 'cursed') return { kind: 'boss', fill: '#5b1d6e', ink: LIGHT_INK };
   if (room.motif === 'challenge') return { kind: 'elite', fill: '#a14a1f', ink: INK };
+  if (room.motif === 'rest') return { kind: 'event', fill: '#8a5a14', ink: INK };
+  if (room.motif === 'hidden') return { kind: 'event', fill: '#23666b', ink: LIGHT_INK };
   switch (room.type) {
     case RoomType.Start:
       return { kind: 'start', fill: FILL.start, ink: INK };

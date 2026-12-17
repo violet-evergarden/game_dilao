@@ -797,12 +797,21 @@ function validateGenerated(d: Dungeon, floor: number): boolean {
  */
 function assignMotifs(rooms: Room[], seed: number, floor: number): void {
   const rng = new RNG(hashInt(hashInt(seed, floor), 0x3a7e));
-  const cands = rooms.filter((r) => (r.type as number) === ROOM_TYPE.Normal && r.depth >= 2);
-  if (cands.length < 3) return;
-  const cursed = rng.pick(cands);
-  cursed.motif = 'cursed';
-  const rest = cands.filter((r) => r !== cursed);
-  if (rest.length >= 3) rng.pick(rest).motif = 'challenge';
+  // 隐藏房：优先选深度 ≥ 1 的普通叶子房（只有一扇门，封门后不影响其它房间连通）
+  const leaves = rooms.filter((r) => (r.type as number) === ROOM_TYPE.Normal && r.neighbors.length === 1 && r.depth >= 1);
+  if (leaves.length >= 1) rng.pick(leaves).motif = 'hidden';
+  const cands = rooms.filter((r) => (r.type as number) === ROOM_TYPE.Normal && r.depth >= 2 && !r.motif);
+  if (cands.length >= 3) {
+    const cursed = rng.pick(cands);
+    cursed.motif = 'cursed';
+    const rest = cands.filter((r) => r !== cursed);
+    if (rest.length >= 3) rng.pick(rest).motif = 'challenge';
+    // 休息房：再选一间剩余候选（无怪物，首次进入回复 30% 生命）
+    const restCands = cands.filter((r) => !r.motif);
+    if (restCands.length >= 1) rng.pick(restCands).motif = 'rest';
+  } else if (cands.length >= 1) {
+    rng.pick(cands).motif = 'rest';
+  }
 }
 
 function tryGenerate(seed: number, floor: number, attempt: number): Dungeon {
