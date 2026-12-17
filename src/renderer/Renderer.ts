@@ -5,12 +5,13 @@
  * 瓦片按 8×8 瓦片（128×128 像素）分块缓存，最多 64 块；换地牢或换层时清空。
  * 渲染循环内不创建临时对象：实体排序使用复用的数组与稳定的插入排序。
  */
-import type { IEntity, IRenderer, IWorld } from '../core/contracts';
+import type { IEntity, IRenderer, IWorld, ViewDir } from '../core/contracts';
 import { Fog, LOGICAL_H, LOGICAL_W, RoomType, SECRET_WALL_DECOR, SWORD_WAVE_MAX_CHARGE, TILE, TileType } from '../core/contracts';
 import { PixelRenderer } from './PixelRenderer';
 import { playerSheet, playerViewDir } from './playerView';
 import { ThreeWorld } from './ThreeWorld';
 import { computeWeaponPose, drawHand2D } from './weaponView';
+import { playerGearRects } from './playerGear';
 import { hurtFlashColor, hurtRing, invulnBlinkAlpha, PLAYER_HURT_FLASH } from './feedback';
 import { paintRoomMotifs } from './roomDecor';
 import { pickFloorVariant } from './sprites/tileSprites';
@@ -944,13 +945,15 @@ export class Renderer implements IRenderer {
       }
     }
 
-    // 玩家使用三向高清精灵表：攻击 / 攻击姿态时朝瞄准方向，其余跟随移动方向
+    // 玩家使用三向高清精灵表：攻击 / 施法 / 攻击姿态时朝瞄准方向，其余跟随移动方向
     let flipX = Math.cos(e.facing) < 0;
     let sheet = e.sprite;
+    let pDir: ViewDir = 'down';
     if (e === world.player) {
       const p = world.player;
-      const attacking = p.attackPose > 0 || (p.anim.name === 'attack' && !p.anim.done);
-      const view = playerSheet(playerViewDir(p, attacking));
+      const attacking = p.attackPose > 0 || ((p.anim.name === 'attack' || p.anim.name === 'cast') && !p.anim.done);
+      pDir = playerViewDir(p, attacking);
+      const view = playerSheet(pDir);
       sheet = view.sheet;
       flipX = view.flipX;
     }
@@ -967,11 +970,23 @@ export class Renderer implements IRenderer {
       }
     }
 
-    world.sprites.drawAnim(this.ctx, sheet, e.anim, rx, Math.round(ry - jump) + e.hh, {
+    const gy = Math.round(ry - jump) + e.hh;
+    world.sprites.drawAnim(this.ctx, sheet, e.anim, rx, gy, {
       flipX,
       alpha: e.alpha * blink,
       flash: hurtFlashColor(isPlayer, e.flash),
     });
+    // 装备外观（第 8 批 V4）：在人物之上叠画肩甲 / 胸口稀有度宝石 / 靴口染色 / 手部坠饰（随无敌闪烁一起变淡）
+    if (isPlayer) {
+      const gear = playerGearRects(world.player, pDir);
+      this.ctx.globalAlpha = e.alpha * blink;
+      for (let k = 0; k < gear.count; k++) {
+        const r = gear.rects[k];
+        this.ctx.fillStyle = r.color;
+        this.ctx.fillRect(rx + r.dx, gy + r.dy, r.w, r.h);
+      }
+      this.ctx.globalAlpha = 1;
+    }
   }
 
   /** 2D 回退路径的手持武器绘制：wpnw_* 24×24 世界武器 + 握柄上的手部像素；分身后 / 身前两遍 */

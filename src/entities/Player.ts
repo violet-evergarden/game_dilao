@@ -111,11 +111,17 @@ export class Player extends Entity implements IPlayer {
     this.hh = 5;
     this.hp = this.stats.maxHp;
 
-    // 武器攻击成功时播放攻击动画
-    world.events.on('player:attack', () => {
+    // 武器攻击 / 技能释放时播放攻击动画：近战用 attack，远程（弓 / 法杖 / 火焰）用施法姿态 cast（第 8 批 V4）
+    world.events.on('player:attack', (e) => {
       if (this.dead) return;
       this.attackPose = ATTACK_POSE_TIME;
-      world.anim.play(this.anim, this.sprite, 'attack', true);
+      const def = e && e.weapon ? WEAPON_DEFS[e.weapon] : undefined;
+      world.anim.play(this.anim, this.sprite, def && def.ranged ? 'cast' : 'attack', true);
+    });
+    // 拾取道具 / 心（金币不算）时俯身拾取一下（第 8 批 V4）
+    world.events.on('pickup:collected', (e) => {
+      if (this.dead || e.kind === 'gold') return;
+      world.anim.play(this.anim, this.sprite, 'pickup', true);
     });
   }
 
@@ -322,9 +328,10 @@ export class Player extends Entity implements IPlayer {
     else if (this.flash > 0) animName = 'hurt';
     else if (moveLen > 1e-6) animName = 'walk';
     else animName = 'idle';
-    // 攻击动画（非循环）播放期间不被 idle/walk 覆盖；闪避/受伤仍可打断
-    if ((animName === 'idle' || animName === 'walk') && this.anim.name === 'attack' && !this.anim.done) {
-      // 保持当前攻击动画
+    // 攻击 / 施法 / 拾取动画（非循环）播放期间不被 idle/walk 覆盖；闪避/受伤仍可打断
+    const oneShot = (this.anim.name === 'attack' || this.anim.name === 'cast' || this.anim.name === 'pickup') && !this.anim.done;
+    if ((animName === 'idle' || animName === 'walk') && oneShot) {
+      // 保持当前的一次性动作动画
     } else {
       this.world.anim.play(this.anim, this.sprite, animName);
     }

@@ -722,3 +722,19 @@ menu ──新游戏/继续──▶ playing ◀──▶ paused
 - **特殊房间视觉预留**：`contracts.ts` 的 `IRoom` 追加可选 `motif?: 'hidden' | 'cursed' | 'challenge' | 'rest' | 'teleport'`（G2 生成器写入）；`roomDecor.paintRoomMotifs` 对带 `motif` 的普通房绘制对应纹章（`cursedMark` 紫红裂纹眼、`challengeMark` 双环交叉剑、`restSeal` 暖色火苗、`teleportSeal` 蓝色传送阵、`hiddenSeal` 低透明度青绿暗记）；`Renderer.floorTone` 通过 `motifTint(motif)` 给对应房间地板叠 8%～10% 色调。未设置 `motif` 时行为与之前完全一致。
 - **中央平台房布局 `platform`**（`RoomLayouts.ts`，`TEMPLATES` 增为 8 种）：以房间中心为中心、`pw = clamp(floor(w·0.13),2,5)`、`ph = clamp(floor(h·0.13),2,4)` 的可行走平台，外一圈深坑环；正上 / 正下留 2 格宽桥（列 cx..cx+1）、正左 / 正右留 2 格宽桥（行 cy..cy+1）；坑环按上下左右分段 `putMany` 原子放置（被门区保护区挡住只跳过该段），平台四角放 1 根短柱；仍受 12% 上限、中心保护区与连通性洪泛约束。`tests/dungeon.test.ts` 的合法布局集合加入 `platform`。
 - **测试**：新增 `tests/floorTheme.test.ts`（5 项：三层配色 / 辉光 / Boss 氛围互不相同、粒子数量与漂移方向、取样确定且在屏幕内、`roomAmbient`、`motifTint`）。
+
+### 17.12 主角施法 / 拾取 / 胜利姿态与装备外观（2026-12 第十一批，IMPLEMENTATION_PLAN V4）
+
+- **玩家精灵表 17 → 20 帧**（`playerSprites.ts`，`player` / `player_front` / `player_back` 三张同步）：`ArmPose` 追加 `'cast' | 'pickup' | 'cheer'`（`upperSide` / `upperFront` 各加三种手臂姿态）；帧序变为 idle `0–1`、walk `2–7`、attack `8–10`、hurt `11`、**cast `12`、pickup `13`、victory `14`**、death `15–18`、dodge `19`；`ANIMS` 新增 `cast`（10fps 单帧非循环）、`pickup`（7fps 单帧非循环）、`victory`（5fps 循环）。`tests/sprites.test.ts` 的 `expectedFrames(player)` 17→20，`requiredAnims(player)` 追加三项。
+- **动画触发逻辑**（`Player.ts` / `Game.ts`）：
+  - `player:attack` 监听器按 `WEAPON_DEFS[e.weapon].ranged` 选择动画：近战（短剑 / 长剑 / 空手）播放 `attack`，远程（弓 / 法杖 / 火焰，含其武器技能）播放 `cast`；
+  - `pickup:collected` 且 `kind !== 'gold'` 时播放一次 `pickup`（金币不打断走位）；
+  - 一次性动作保护：`anim.name ∈ {attack, cast, pickup}` 且未 `done` 时不被 idle / walk 覆盖（闪避 / 受伤仍可打断）；
+  - `Game.gameOver(true)` 在进入胜利状态前把主角动画切到 `victory`（结算面板背后显示欢呼姿态；该状态不再执行 `World.update`，姿态保持）。
+  - 渲染层选表方向（`Renderer.drawEntity` / `ThreeWorld.drawEntity`）：`attacking = attackPose > 0 || ((anim.name === 'attack' || anim.name === 'cast') && !anim.done)`，施法同样面向瞄准方向；`weaponView` 的挥砍弧线仍只认 `attack`，远程施法时武器保持瞄准朝向。
+- **装备外观 `renderer/playerGear.ts`**：`playerGearRects(player, view)` 返回模块级复用的 `GearRect[]`（最多 10 块，零每帧分配），坐标相对脚底锚点（按 32×32 帧像素换算）：
+  - 护甲四档肩甲色（`cloth` 灰白 / `leather` 棕 / `chain` 灰钢 / `plate` 亮钢，均带左上受光高光）：正面 / 背面双肩各一块 4×3，侧面肩部一块 4×3；胸口 2×2 稀有度宝石（`RARITY_COLORS[armor.rarity]`）；未知护甲 baseId 不画。
+  - 饰品：`boots_swift` 把靴口染成青色（正面两只 4×2，侧面一只）；其余 11 种带颜色的饰品在双手位置画 2×2 坠饰（正面左手 dx −9 / 右手 dx +7，dy −11；侧面 dy −11 / −9）。
+  - 绘制：Renderer 2D 在 `drawAnim` 之后用 `fillRect` 叠画；ThreeWorld 用 2×2 白色贴图精灵 `drawCanvasSprite(whiteTex, …)` 以 `z + 0.06` 叠在人物之上；两者都乘上无敌闪烁 / 实体透明度。
+- **移动拖尾**：常速行走的微小尘土拖尾（`Player.update` 中 `time.frame % 7 === 0` 的 `fx.trail`）原有已具备，本批未重复实现。
+- **测试**：新增 `tests/playerGear.test.ts`（7 项：无装备、板甲正面 5 块与对称、侧面 3 块、未知护甲、迅捷靴、双饰品、零分配复用）；`tests/player.test.ts` 的替身 `ANIMS` 补 `cast / pickup / victory` 并新增施法动画与拾取姿态两项测试。

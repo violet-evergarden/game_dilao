@@ -253,6 +253,11 @@ export class Game {
   private gameOver(victory: boolean): void {
     const w = this.world;
     w.state = victory ? 'victory' : 'dead';
+    // 胜利时主角摆出欢呼姿态（结算面板背后；第 8 批 V4）
+    if (victory && !w.player.dead) {
+      w.player.charging = false;
+      w.anim.play(w.player.anim, w.player.sprite, 'victory', true);
+    }
     const best = w.save.readBest();
     const better =
       (victory && !best.victory) ||

@@ -180,7 +180,7 @@ function expectedSize(key: string): [number, number] | null {
 }
 
 function expectedFrames(key: string): number {
-  if (IS_PLAYER.test(key)) return 17;
+  if (IS_PLAYER.test(key)) return 20;
   if (CHARACTERS.test(key)) return 13;
   if (key === 'ally_wisp' || key === 'portal' || key === 'pickup_coin') return 4;
   if (key === 'torch') return 3;
@@ -190,7 +190,7 @@ function expectedFrames(key: string): number {
 
 function requiredAnims(key: string): string[] {
   if (key === 'ally_wisp') return ['idle', 'walk'];
-  if (IS_PLAYER.test(key)) return ['idle', 'walk', 'attack', 'hurt', 'death', 'dodge'];
+  if (IS_PLAYER.test(key)) return ['idle', 'walk', 'attack', 'hurt', 'death', 'dodge', 'cast', 'pickup', 'victory'];
   if (CHARACTERS.test(key)) return ['idle', 'walk', 'attack', 'hurt', 'death'];
   return [];
 }

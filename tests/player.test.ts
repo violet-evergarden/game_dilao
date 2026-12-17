@@ -22,6 +22,9 @@ const ANIMS: AnimSet = {
   dodge: { frames: [0, 1], fps: 12, loop: false },
   hurt: { frames: [0], fps: 10, loop: false },
   attack: { frames: [0, 1, 2], fps: 12, loop: false },
+  cast: { frames: [0, 1], fps: 12, loop: false },
+  pickup: { frames: [0], fps: 12, loop: false },
+  victory: { frames: [0], fps: 6, loop: true },
   death: { frames: [0, 1, 2, 3], fps: 8, loop: false },
 };
 
@@ -333,6 +336,35 @@ describe('Player', () => {
     player.resetProgress();
     expect(player.combo).toBe(0);
     expect(player.maxCombo).toBe(0);
+  });
+
+  it('武器攻击动画：近战播放 attack，远程武器（弓 / 法杖 / 火焰）播放施法姿态 cast', () => {
+    const { player, events } = makeEnv();
+    events.emit('player:attack', { weapon: 'bow' });
+    expect(player.anim.name).toBe('cast');
+    events.emit('player:attack', { weapon: 'staff' });
+    expect(player.anim.name).toBe('cast');
+    events.emit('player:attack', { weapon: 'fire' });
+    expect(player.anim.name).toBe('cast');
+    events.emit('player:attack', { weapon: 'shortsword' });
+    expect(player.anim.name).toBe('attack');
+    events.emit('player:attack', { weapon: 'longsword' });
+    expect(player.anim.name).toBe('attack');
+  });
+
+  it('拾取姿态：拾取道具 / 心时播放一次 pickup，金币不打断待机，播完自动回到 idle', () => {
+    const { player, events } = makeEnv();
+    events.emit('pickup:collected', { kind: 'gold', value: 3 });
+    expect(player.anim.name).toBe('idle');
+    events.emit('pickup:collected', { kind: 'item', value: 1 });
+    expect(player.anim.name).toBe('pickup');
+    // 一次性动画未播完前保持拾取姿态
+    player.update(1 / 60);
+    expect(player.anim.name).toBe('pickup');
+    for (let i = 0; i < 20; i++) player.update(1 / 60);
+    expect(player.anim.name).toBe('idle');
+    events.emit('pickup:collected', { kind: 'heart', value: 2 });
+    expect(player.anim.name).toBe('pickup');
   });
 
   it('闪避冷却 0.8 秒内不能再次闪避', () => {

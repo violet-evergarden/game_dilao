@@ -7,7 +7,7 @@
 >
 > **技术路线声明**：沿用现有 TypeScript + Vite + 640×360 逻辑画布的 Canvas 2D 逻辑与 UI 体系，不改成 3D、不重写核心系统。世界渲染保持现状双路径（`ThreeWorld.ts` 正交相机 2D 像素渲染 + `Renderer.ts` 的 Canvas2D 自动回退）——该方案已由用户确认（方案 A）：**不新增任何 Three.js 能力**，每个新视觉特性必须同时适配两条路径并验证 Canvas2D 回退。
 >
-> **执行进度**：V1 美术规范与素材审计 ✅ → V2 地牢地面与墙壁 ✅ → V3 房间场景与楼层主题 ✅（后续模块完成后在此追加）。
+> **执行进度**：V1 美术规范与素材审计 ✅ → V2 地牢地面与墙壁 ✅ → V3 房间场景与楼层主题 ✅ → V4 主角动画完善 ✅（后续模块完成后在此追加）。
 >
 > 与 `docs/UPGRADE-PLAN.md` 的关系：`UPGRADE-PLAN.md` 是上一轮任务的 P0–P9 计划（P0/P1 已完成，P2–P9 未做）。本文件覆盖本次 30 个模块清单，并把 UPGRADE-PLAN 尚未完成的 P2–P9 合并进对应批次，**后续以本文件的批次与模块编号推进**。
 
@@ -819,7 +819,8 @@
 - **涉及**：`Renderer.renderLightCanvas`、`ThreeWorld.updateDust`、`roomDecor.ts`、`RoomLayouts.ts`、`DungeonGenerator`。
 - **验收**：三层起始房截图差异明显；光色 / 粒子不破坏像素边缘；控制台无错误。
 
-#### V4 主角动画完善（模块 04）
+#### V4 主角动画完善（模块 04）✅ 已完成（2026-12-17）
+- **完成情况**：玩家三张精灵表 17 → 20 帧，新增 `cast`（施法：远程武器 / 技能抬手前伸）、`pickup`（拾取：俯身伸手）、`victory`（胜利欢呼）三个姿态（三向视图各一套），死亡帧顺延为 15–18、闪避帧 19；`Player` 按 `player:attack` 事件的武器类型选择动画（近战 attack / 弓·法杖·火焰 cast），技能释放同样生效；`pickup:collected`（非金币）触发一次 pickup 姿态，一次性动作（attack / cast / pickup）播完前不被 idle/walk 覆盖；`Game.gameOver(true)` 让主角切到 victory 姿态；两条渲染路径的攻击朝向判定纳入 cast。新增 `renderer/playerGear.ts`（零分配复用矩形池）实现装备外观：布 / 皮 / 锁 / 板四档肩甲 + 胸口稀有度宝石、迅捷靴靴口染色、11 种饰品在双手位置的 2×2 坠饰色点，Renderer 2D 与 ThreeWorld（白色贴图精灵）同步绘制；常速移动微拖尾（行走尘土）原有已具备，无需新增。新增 `tests/playerGear.test.ts` 与玩家施法 / 拾取动画测试，精灵审计 2212 项通过。
 - **目标**：补齐缺失动画与装备外观表现，落实角色动画清单。
 - **任务**：施法姿态帧（远程 / 技能攻击时的区别表现，或在现有攻击帧上叠加施法特效）、拾取 / 胜利动画帧（结算与传送后播放）、装备外观表现（护甲 / 饰品对角色精灵配色或肩甲 / 披风像素的覆盖，武器已可见）、常速移动微拖尾（可选，注意性能与降噪）。
 - **涉及**：`playerSprites.ts`、`playerView.ts`、`Renderer`、`ThreeWorld`、`ResultScreen` / `Game`。

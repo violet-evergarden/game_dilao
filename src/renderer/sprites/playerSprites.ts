@@ -21,7 +21,7 @@ const K = SIZE / 24;
 const ANCHOR_X = 16;
 const ANCHOR_Y = 31;
 
-type ArmPose = 'rest' | 'wind' | 'strike' | 'recover';
+type ArmPose = 'rest' | 'wind' | 'strike' | 'recover' | 'cast' | 'pickup' | 'cheer';
 
 /** 24 空间 → 32 空间的画笔：位置/尺寸乘 K 后取整，线条可选加粗 */
 class Pen {
@@ -233,6 +233,21 @@ function upperSide(g: Pen, dy: number, arm: ArmPose, scarfPhase: number): void {
     g.line(12, 13 + dy, 15, 14 + dy, 'O', 2);
     g.line(12, 14 + dy, 15, 15 + dy, 'p', 2);
     g.rect(15, 14 + dy, 2, 2, 'n');
+  } else if (arm === 'cast') {
+    // 施法：前臂向前上方伸出、手掌张开（第 8 批 V4）
+    g.line(12, 13 + dy, 17, 11 + dy, 'O', 2);
+    g.line(12, 14 + dy, 17, 12 + dy, 'p', 2);
+    g.rect(17, 10 + dy, 2, 2, 'n');
+  } else if (arm === 'pickup') {
+    // 拾取：俯身伸手探向地面
+    g.line(12, 13 + dy, 16, 16 + dy, 'O', 2);
+    g.line(12, 14 + dy, 16, 17 + dy, 'p', 2);
+    g.rect(16, 17 + dy, 2, 2, 'n');
+  } else if (arm === 'cheer') {
+    // 胜利：手臂高举
+    g.line(12, 13 + dy, 16, 9 + dy, 'O', 2);
+    g.line(12, 14 + dy, 16, 10 + dy, 'p', 2);
+    g.rect(16, 7 + dy, 2, 2, 'n');
   } else {
     g.line(12, 13 + dy, 13, 15 + dy, 'O', 2);
     g.line(12, 14 + dy, 13, 16 + dy, 'p', 2);
@@ -330,6 +345,24 @@ function upperFront(g: Pen, dy: number, arm: ArmPose, scarfPhase: number, back: 
     g.set(5, 16 + dy, 'n');
     g.line(16, 13 + dy, 18, 14 + dy, 'O', 2);
     g.rect(18, 14 + dy, 2, 2, 'n');
+  } else if (arm === 'cast') {
+    // 施法（第 8 批 V4）：右臂向斜上方抬起，左手前伸
+    g.line(17, 13 + dy, 20, 10 + dy, 'O', 2);
+    g.rect(20, 8 + dy, 2, 2, 'n');
+    g.line(6, 13 + dy, 8, 15 + dy, 'o', 2);
+    g.rect(8, 15 + dy, 2, 2, 'n');
+  } else if (arm === 'pickup') {
+    // 拾取：双臂向下前伸
+    g.rect(6, 15 + dy, 2, 2, 'o');
+    g.rect(6, 17 + dy, 2, 2, 'n');
+    g.rect(17, 15 + dy, 2, 2, 'O');
+    g.rect(17, 17 + dy, 2, 2, 'n');
+  } else if (arm === 'cheer') {
+    // 胜利：双臂高举
+    g.line(6, 14 + dy, 4, 9 + dy, 'o', 2);
+    g.rect(3, 7 + dy, 2, 2, 'n');
+    g.line(17, 13 + dy, 19, 8 + dy, 'O', 2);
+    g.rect(19, 6 + dy, 2, 2, 'n');
   } else {
     // 自然下垂
     g.rect(5, 13 + dy, 2, 3, 'o');
@@ -513,6 +546,10 @@ function sideFrames(): string[][] {
   frames.push(sideFrame(0, 0, 0, 0, 0, 'recover', 0));
   // 11 hurt
   frames.push(sideFrame(1, -1, -1, 0, 0, 'wind', 1));
+  // 12 cast（施法）/ 13 pickup（拾取）/ 14 cheer（胜利）
+  frames.push(sideFrame(0, 0, 0, 0, 0, 'cast', 0));
+  frames.push(sideFrame(1, 0, 0, 0, 0, 'pickup', 0));
+  frames.push(sideFrame(0, 0, 0, 0, 0, 'cheer', 1));
   return frames;
 }
 
@@ -527,6 +564,10 @@ function frontFrames(back: boolean): string[][] {
   frames.push(frontFrame(back, 0, 0, 0, 'strike', 1));
   frames.push(frontFrame(back, 0, 0, 0, 'recover', 0));
   frames.push(frontFrame(back, 1, 0, 0, 'wind', 1));
+  // 12 cast / 13 pickup / 14 cheer
+  frames.push(frontFrame(back, 0, 0, 0, 'cast', 0));
+  frames.push(frontFrame(back, 1, 0, 0, 'pickup', 0));
+  frames.push(frontFrame(back, 0, 0, 0, 'cheer', 1));
   return frames;
 }
 
@@ -535,11 +576,14 @@ const ANIMS: AnimSet = {
   walk: { frames: [2, 3, 4, 5, 6, 7], fps: 12, loop: true },
   attack: { frames: [8, 9, 10], fps: 18, loop: false },
   hurt: { frames: [11], fps: 8, loop: false },
-  death: { frames: [12, 13, 14, 15], fps: 7, loop: false },
-  dodge: { frames: [16], fps: 8, loop: false },
+  cast: { frames: [12], fps: 10, loop: false },
+  pickup: { frames: [13], fps: 7, loop: false },
+  victory: { frames: [14], fps: 5, loop: true },
+  death: { frames: [15, 16, 17, 18], fps: 7, loop: false },
+  dodge: { frames: [19], fps: 8, loop: false },
 };
 
-/** 把 12 帧身体动作 + 4 帧死亡 + 1 帧翻滚拼成一张完整精灵表（17 帧） */
+/** 把 15 帧身体动作（含施法 / 拾取 / 胜利姿态）+ 4 帧死亡 + 1 帧翻滚拼成一张完整精灵表（20 帧） */
 function makeSheet(key: string, body: string[][]): SpriteSheetDef {
   const rows = [...body, DEATH_CROUCH, DEATH_KNEEL, DEATH_LIE, DEATH_REMAINS, DODGE];
   const frames: SpriteDef[] = rows.map((r, i) => ({

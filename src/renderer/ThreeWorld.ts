@@ -16,7 +16,7 @@
  */
 import * as THREE from 'three';
 import { Fog, LOGICAL_H, LOGICAL_W, TILE, TileType } from '../core/contracts';
-import type { AnimState, IEntity, IInteractable, IProjectile, ISpriteManager, IWorld, SpriteFrame } from '../core/contracts';
+import type { AnimState, IEntity, IInteractable, IProjectile, ISpriteManager, IWorld, SpriteFrame, ViewDir } from '../core/contracts';
 import { FxSystem } from '../systems/FxSystem';
 import type { FxSink } from '../systems/FxSystem';
 import { Palette } from './Palette';
@@ -24,6 +24,7 @@ import { PixelFont } from './PixelFont';
 import { playerSheet, playerViewDir } from './playerView';
 import { computeWeaponPose, HAND_COLORS, HAND_PATTERN } from './weaponView';
 import { hurtFlashColor, hurtRing, invulnBlinkAlpha, PLAYER_HURT_FLASH } from './feedback';
+import { playerGearRects } from './playerGear';
 import { pickFloorVariant } from './sprites/tileSprites';
 import { floorTheme, sampleDust } from './floorTheme';
 import type { DustSample } from './floorTheme';
@@ -978,13 +979,15 @@ export class ThreeWorld implements FxSink {
       }
     }
 
-    // 朝向 / 精灵表
+    // 朝向 / 精灵表（攻击 / 施法 / 攻击姿态时朝瞄准方向）
     let flipX = Math.cos(e.facing) < 0;
     let sheet = e.sprite;
+    let pDir: ViewDir = 'down';
     if (e === world.player) {
       const p = world.player;
-      const attacking = p.attackPose > 0 || (p.anim.name === 'attack' && !p.anim.done);
-      const view = playerSheet(playerViewDir(p, attacking));
+      const attacking = p.attackPose > 0 || ((p.anim.name === 'attack' || p.anim.name === 'cast') && !p.anim.done);
+      pDir = playerViewDir(p, attacking);
+      const view = playerSheet(pDir);
       sheet = view.sheet;
       flipX = view.flipX;
     }
@@ -1003,7 +1006,20 @@ export class ThreeWorld implements FxSink {
       }
     }
 
-    this.drawAnim(sheet, e.anim, rx, Math.round(ry - jump) + e.hh, { flipX, alpha: e.alpha * blink, flash, z });
+    const gy = Math.round(ry - jump) + e.hh;
+    this.drawAnim(sheet, e.anim, rx, gy, { flipX, alpha: e.alpha * blink, flash, z });
+    // 装备外观（第 8 批 V4）：用 2×2 白色贴图精灵在人物之上叠画肩甲 / 胸口宝石 / 靴口 / 坠饰
+    if (isPlayer) {
+      const gear = playerGearRects(world.player, pDir);
+      for (let k = 0; k < gear.count; k++) {
+        const r = gear.rects[k];
+        this.drawCanvasSprite(this.whiteTex, rx + r.dx + r.w / 2, LOGICAL_H - (gy + r.dy + r.h / 2), r.w, r.h, {
+          z: z + 0.06,
+          color: r.color,
+          alpha: e.alpha * blink,
+        });
+      }
+    }
   }
 
   private drawWeapon(world: IWorld, alpha: number): void {

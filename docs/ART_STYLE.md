@@ -90,7 +90,7 @@
 ## 7. 命名与帧布局规范
 
 - 精灵 key 命名见 `docs/ARCHITECTURE.md` §5.4：`player*`、怪物名、`boss_*`、`ally_*`、`wpn_*`（UI 图标）/ `wpnw_*`（世界武器）、`proj_*`、`floor_* / wall_* / pillar_* / pit_* / door_*`、`decor_*`、`item_<道具id>`、`eq_<装备id>`、`upg_` 用 `ui_*` / `skill_*`、`event_*`、`ui_*`。
-- 角色精灵表统一帧布局：`0–1` idle，`2–5` walk（玩家为 6 帧 `2–7`），`6–7` attack（玩家 `8–10`），`8` hurt（玩家 `11`），`9–12` death（玩家 `12–15`），玩家另有 `16` dodge（腾空跃姿）。具体索引以 `playerSprites.ts` / `enemySprites.ts` / `bossSprites.ts` 的 `*_ANIMS` 导出为准，`tests/sprites.test.ts` 校验动画集齐全、帧索引不越界、`attack` / `death` 不循环。
+- 角色精灵表统一帧布局：`0–1` idle，`2–5` walk（玩家为 6 帧 `2–7`），`6–7` attack（玩家 `8–10`），`8` hurt（玩家 `11`），`9–12` death（玩家 `12–15`）。玩家另有 `16` dodge（腾空跃姿）；第 8 批 V4 起玩家表扩充为 20 帧：`12` cast（施法）、`13` pickup（拾取）、`14` victory（胜利欢呼）、`15–18` death、`19` dodge。具体索引以 `playerSprites.ts` / `enemySprites.ts` / `bossSprites.ts` 的 `*_ANIMS` 导出为准，`tests/sprites.test.ts` 校验动画集齐全（玩家含 `cast / pickup / victory`）、帧索引不越界、`attack` / `death` 不循环。
 - 动画帧之间只改必要像素，保持轮廓稳定（禁止整帧抖动）；死亡帧从第 9 帧起才允许大范围形变。
 - 帧率约定（以各自 `*_ANIMS` 定义为准）：玩家 idle 2.5 / walk 12 / attack 18 / hurt 8 / death 7 fps；怪物与 Boss idle 3 / walk 10 / attack 14 / hurt 8 / death 7 fps；`ally_wisp` idle 6 / walk 8 fps。
 
