@@ -150,23 +150,27 @@ export class PixelGrid {
     return this;
   }
 
-  /** 给所有不透明像素的外轮廓描 1 像素边（四邻域） */
+  /**
+   * 给所有不透明像素的外轮廓描 1 像素边（四邻域）。
+   * 画布边缘的像素向外不再描边：旧实现用下标加减再取模算坐标，
+   * 左/右边缘会"绕回"到上一行 / 下一行的另一侧写出孤立描边像素（第 8 批修复）。
+   */
   outline(c: string): this {
     const add: number[] = [];
+    const mark = (x: number, y: number): void => {
+      if (x < 0 || y < 0 || x >= this.w || y >= this.h) return;
+      add.push(y * this.w + x);
+    };
     for (let y = 0; y < this.h; y++) {
       for (let x = 0; x < this.w; x++) {
         if (this.get(x, y) === '.') continue;
-        if (this.get(x - 1, y) === '.') add.push(y * this.w + x - 1);
-        if (this.get(x + 1, y) === '.') add.push(y * this.w + x + 1);
-        if (this.get(x, y - 1) === '.') add.push((y - 1) * this.w + x);
-        if (this.get(x, y + 1) === '.') add.push((y + 1) * this.w + x);
+        if (this.get(x - 1, y) === '.') mark(x - 1, y);
+        if (this.get(x + 1, y) === '.') mark(x + 1, y);
+        if (this.get(x, y - 1) === '.') mark(x, y - 1);
+        if (this.get(x, y + 1) === '.') mark(x, y + 1);
       }
     }
-    for (const i of add) {
-      const x = i % this.w;
-      const y = (i - x) / this.w;
-      if (x >= 0 && y >= 0 && x < this.w && y < this.h) this.cells[i] = c;
-    }
+    for (const i of add) this.cells[i] = c;
     return this;
   }
 
