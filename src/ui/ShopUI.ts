@@ -14,7 +14,7 @@ import { buyResultText } from '../items/ShopStand';
 import { Palette } from '../renderer/Palette';
 import { wrapText } from './LevelUpUI';
 import { THEME, rarityColor } from './theme';
-import { button, dim, hit, panel, pointer, slotFrame, text, tooltip, wrapPixels } from './UIKit';
+import { button, dim, hit, panel, pointer, slotFrame, text, toastLife, tooltip, wrapPixels } from './UIKit';
 
 const PANEL_W = 440;
 const PANEL_H = 296;
@@ -331,7 +331,7 @@ export class ShopUI implements IScreen {
     const result = row.stand.buy(this.world);
     this.message = buyResultText(result);
     this.messageColor = result === 'ok' ? THEME.good : THEME.danger;
-    this.messageTime = 2.0;
+    this.messageTime = toastLife(this.message);
     if (result === 'ok') this.refresh();
   }
 
@@ -342,12 +342,12 @@ export class ShopUI implements IScreen {
     if (gained > 0) {
       this.message = `出售 ${row.name}，获得 ${gained} 金币`;
       this.messageColor = THEME.good;
-      this.messageTime = 2.0;
+      this.messageTime = toastLife(this.message);
       this.world.audio.play('buy');
     } else {
       this.message = '没有可出售的物品';
       this.messageColor = THEME.danger;
-      this.messageTime = 1.5;
+      this.messageTime = toastLife(this.message);
       this.world.audio.play('deny');
     }
     this.refreshSell();

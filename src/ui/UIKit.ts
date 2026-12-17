@@ -406,7 +406,8 @@ export function dim(ctx: CanvasRenderingContext2D, alpha: number): void {
 // ------------------------------------------------------------
 
 const MAX_TOASTS = 3;
-const TOAST_LIFE = 2.0;
+/** 短提示默认 4.2 秒起，长提示按字数延长（不设上限），保证瞬时反馈能被读完 */
+const TOAST_MIN_LIFE = 4.2;
 
 interface Toast {
   text: string;
@@ -416,9 +417,14 @@ interface Toast {
 
 const toasts: Toast[] = [];
 
+/** 提示消息显示时长（秒）：满足可读性下限 max(4s, 字数 × 400ms + 2s) */
+export function toastLife(text: string): number {
+  return Math.max(TOAST_MIN_LIFE, 2 + text.length * 0.4);
+}
+
 export function toast(text: string, color: string = UI_COLORS.text): void {
   if (toasts.length >= MAX_TOASTS) toasts.shift();
-  toasts.push({ text, color, life: TOAST_LIFE });
+  toasts.push({ text, color, life: toastLife(text) });
 }
 
 export function updateToasts(dt: number): void {
