@@ -11,6 +11,7 @@ import { PixelRenderer } from './PixelRenderer';
 import { playerSheet, playerViewDir } from './playerView';
 import { ThreeWorld } from './ThreeWorld';
 import { computeWeaponPose, drawHand2D } from './weaponView';
+import { hurtFlashColor, hurtRing, invulnBlinkAlpha, PLAYER_HURT_FLASH } from './feedback';
 import { paintRoomMotifs } from './roomDecor';
 
 /** 装饰编号 1..10 对应的精灵 key（编号 20 是火把，单独处理）。 */
@@ -786,6 +787,17 @@ export class Renderer implements IRenderer {
       if (t >= 1) PixelRenderer.circle(this.ctx, rx, ry, cr + 4, '#fff0a0', false);
     }
 
+    // 受击无敌反馈：无敌期间 8Hz 闪烁；刚受伤的 0.3 秒脚下红色脉冲环
+    const blink = isPlayer ? invulnBlinkAlpha(world.player, world.time.elapsed) : 1;
+    if (isPlayer) {
+      const hr = hurtRing(world.player);
+      if (hr) {
+        this.ctx.globalAlpha = hr.alpha;
+        PixelRenderer.circle(this.ctx, rx, ry + e.hh - 2, Math.round(hr.radius), PLAYER_HURT_FLASH, false);
+        this.ctx.globalAlpha = 1;
+      }
+    }
+
     // 玩家使用三向高清精灵表：攻击 / 攻击姿态时朝瞄准方向，其余跟随移动方向
     let flipX = Math.cos(e.facing) < 0;
     let sheet = e.sprite;
@@ -811,8 +823,8 @@ export class Renderer implements IRenderer {
 
     world.sprites.drawAnim(this.ctx, sheet, e.anim, rx, Math.round(ry - jump) + e.hh, {
       flipX,
-      alpha: e.alpha,
-      flash: e.flash > 0 ? '#ffffff' : undefined,
+      alpha: e.alpha * blink,
+      flash: hurtFlashColor(isPlayer, e.flash),
     });
   }
 
@@ -831,12 +843,13 @@ export class Renderer implements IRenderer {
       sprites.draw(ctx, pose.key, pose.gripX, pose.gripY, { rotation: pose.rotation - 0.5, alpha: 0.45, flash: trailColor });
       sprites.draw(ctx, pose.key, pose.gripX, pose.gripY, { rotation: pose.rotation - 1.0, alpha: 0.22, flash: trailColor });
     }
-    ctx.globalAlpha = player.alpha;
+    // 武器与手随无敌闪烁一起变淡
+    ctx.globalAlpha = player.alpha * invulnBlinkAlpha(player, world.time.elapsed);
     sprites.draw(ctx, pose.key, pose.gripX, pose.gripY, { rotation: pose.rotation });
-    ctx.globalAlpha = 1;
     // 手（握在握柄上，画在武器之上）
     drawHand2D(ctx, pose.handX, pose.handY);
     if (pose.twoHanded) drawHand2D(ctx, pose.offX, pose.offY);
+    ctx.globalAlpha = 1;
   }
 
   private drawProjectiles(world: IWorld, alpha: number): void {

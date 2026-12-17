@@ -23,6 +23,7 @@ import { Palette } from './Palette';
 import { PixelFont } from './PixelFont';
 import { playerSheet, playerViewDir } from './playerView';
 import { computeWeaponPose, HAND_COLORS, HAND_PATTERN } from './weaponView';
+import { hurtFlashColor, hurtRing, invulnBlinkAlpha, PLAYER_HURT_FLASH } from './feedback';
 import type { GlowLight } from './Renderer';
 
 const TORCH_DECOR = 20;
@@ -214,11 +215,11 @@ export class ThreeWorld implements FxSink {
     });
     this.ringTex = this.makeCanvasTexture(64, 64, (g) => {
       g.fillStyle = '#ffffff';
-      // 像素圆环：半径 28，1px 厚
+      // 像素圆环：半径 28，2px 厚（精灵缩小时 1px 环会被最近邻采样大量丢弃，2px 才能保持清晰可见）
       for (let dy = -28; dy <= 28; dy++) {
         const half = Math.round(Math.sqrt(Math.max(0, 28 * 28 - dy * dy)));
-        g.fillRect(32 - half, 32 + dy, 1, 1);
-        g.fillRect(32 + half, 32 + dy, 1, 1);
+        g.fillRect(32 - half, 32 + dy, 2, 1);
+        g.fillRect(32 + half - 1, 32 + dy, 2, 1);
       }
     });
     // 地刺陷阱三种外观（常态 / 预警闪烁 / 出刺），16×16 居中
@@ -514,11 +515,16 @@ export class ThreeWorld implements FxSink {
     ps.sprite.position.set(x, LOGICAL_H - y, o?.z ?? 10);
   }
 
-  /** 以屏幕样式的中心点绘制一张已生成的画布纹理（用于陷阱、圆环、面片等） */
+  /**
+   * 以中心点绘制一张已生成的画布纹理（用于陷阱、圆环、影子、面片等）。
+   * cx / cyScene 均为场景坐标（y 向上，sceneY = LOGICAL_H − 逻辑 y），与 quadFill 一致；
+   * 所有调用点传入的已经是换算好的场景 y（`LOGICAL_H - y`），这里不能再取反一次，
+   * 否则在 WebGL 路径下影子 / 光环 / 预警圈会被画到屏幕外（第 7 批修复）。
+   */
   private drawCanvasSprite(
     tex: THREE.Texture,
     cx: number,
-    cy: number,
+    cyScene: number,
     w: number,
     h: number,
     o: { z?: number; alpha?: number; color?: string; rotation?: number; centerX?: number; centerY?: number },
@@ -531,7 +537,7 @@ export class ThreeWorld implements FxSink {
     ps.mat.rotation = o.rotation ?? 0;
     ps.sprite.center.set(o.centerX ?? 0.5, o.centerY ?? 0.5);
     ps.sprite.scale.set(w, h, 1);
-    ps.sprite.position.set(cx, LOGICAL_H - cy, o.z ?? 10);
+    ps.sprite.position.set(cx, cyScene, o.z ?? 10);
   }
 
   private frameTexture(key: string, frame: SpriteFrame, flash: string | undefined, flipX: boolean): THREE.Texture {
@@ -942,6 +948,17 @@ export class ThreeWorld implements FxSink {
       }
     }
 
+    // 受击无敌反馈：无敌期间 8Hz 闪烁；刚受伤的 0.3 秒脚下红色脉冲环
+    const blink = isPlayer ? invulnBlinkAlpha(world.player, world.time.elapsed) : 1;
+    if (isPlayer) {
+      const hr = hurtRing(world.player);
+      if (hr) {
+        const r = Math.round(hr.radius);
+        const size = (r * 2 + 2) * (64 / 56);
+        this.drawCanvasSprite(this.ringTex, rx, LOGICAL_H - (ry + e.hh - 2), size, size, { z: z - 0.015, color: PLAYER_HURT_FLASH, alpha: hr.alpha });
+      }
+    }
+
     // 朝向 / 精灵表
     let flipX = Math.cos(e.facing) < 0;
     let sheet = e.sprite;
@@ -952,7 +969,7 @@ export class ThreeWorld implements FxSink {
       sheet = view.sheet;
       flipX = view.flipX;
     }
-    const flash = e.flash > 0 ? '#ffffff' : undefined;
+    const flash = hurtFlashColor(isPlayer, e.flash);
 
     // 玩家闪避残影（高度略低于当前腾空高度，形成上跃的轨迹）
     if (e === world.player && world.player.dodgeTime > 0) {
@@ -967,7 +984,7 @@ export class ThreeWorld implements FxSink {
       }
     }
 
-    this.drawAnim(sheet, e.anim, rx, Math.round(ry - jump) + e.hh, { flipX, alpha: e.alpha, flash, z });
+    this.drawAnim(sheet, e.anim, rx, Math.round(ry - jump) + e.hh, { flipX, alpha: e.alpha * blink, flash, z });
   }
 
   private drawWeapon(world: IWorld, alpha: number): void {
@@ -984,10 +1001,12 @@ export class ThreeWorld implements FxSink {
       this.drawSprite(pose.key, pose.gripX, pose.gripY, { rotation: pose.rotation - 0.5, alpha: 0.45, flash: trailColor, z: z - 0.01 });
       this.drawSprite(pose.key, pose.gripX, pose.gripY, { rotation: pose.rotation - 1.0, alpha: 0.22, flash: trailColor, z: z - 0.02 });
     }
-    this.drawSprite(pose.key, pose.gripX, pose.gripY, { rotation: pose.rotation, alpha: player.alpha, z });
+    // 武器与手随无敌闪烁一起变淡
+    const wAlpha = player.alpha * invulnBlinkAlpha(player, world.time.elapsed);
+    this.drawSprite(pose.key, pose.gripX, pose.gripY, { rotation: pose.rotation, alpha: wAlpha, z });
     // 握在握柄上的手（4×4 手套/皮肤像素，画在武器之上）
-    this.drawCanvasSprite(this.handTex, pose.handX, LOGICAL_H - pose.handY, 4, 4, { z: z + 0.03, alpha: player.alpha });
-    if (pose.twoHanded) this.drawCanvasSprite(this.handTex, pose.offX, LOGICAL_H - pose.offY, 4, 4, { z: z + 0.03, alpha: player.alpha });
+    this.drawCanvasSprite(this.handTex, pose.handX, LOGICAL_H - pose.handY, 4, 4, { z: z + 0.03, alpha: wAlpha });
+    if (pose.twoHanded) this.drawCanvasSprite(this.handTex, pose.offX, LOGICAL_H - pose.offY, 4, 4, { z: z + 0.03, alpha: wAlpha });
   }
 
   private drawProjectiles(world: IWorld, alpha: number): void {

@@ -156,9 +156,11 @@ menu ──新游戏/继续──▶ playing ◀──▶ paused
 
 | 类型 | 尺寸 | 锚点 |
 |---|---|---|
-| 玩家、普通怪物 | 16×16 | 脚底中心 (8, 15) |
-| Boss | 32×32 或 48×48 | 脚底中心 |
-| 武器 | 16×16 | 握柄处，指向 +x |
+| 玩家 | 32×32（三向精灵表 `player` / `player_front` / `player_back`，17 帧） | 脚底中心 (16, 31) |
+| 普通怪物 | 16×16（13 帧：idle 2 / walk 4 / attack 2 / hurt 1 / death 4） | 脚底中心 (8, 15) |
+| Boss | 32×32（史莱姆王 / 骸骨领主）或 48×48（深渊之主） | 脚底中心 |
+| 世界武器 | 24×24（`wpnw_*`，握柄即锚点） | 握柄处，指向 +x |
+| UI 武器图标 | 16×16（`wpn_*`） | — |
 | 投射物 | 8×8 | 中心，指向 +x |
 | 道具 / 装备图标 | 12×12 | 中心 |
 | UI 图标 | 8×8 | 中心 |
@@ -197,10 +199,10 @@ menu ──新游戏/继续──▶ playing ◀──▶ paused
 
 ### 6.1 参数
 
-- 网格槽位 26×22 瓦片，最多 7×7 个槽位；地图固定为 `7×26+6 = 188` × `7×22+6 = 160` 瓦片，槽位 (3,3) 为起点。
+- 网格槽位 54×42 瓦片，最多 7×7 个槽位；地图固定为 `7×54+6 = 384` × `7×42+6 = 300` 瓦片，槽位 (3,3) 为起点（2026-12 第四批起房间整体放大 3 倍，`ROOM_SCALE = 3`）。
 - 房间数：第 1 层 8～10，第 2 层 10～12，第 3 层及以上 12～15。
-- 房间内部尺寸（瓦片）：起点 9×7，Boss 15×11，商店 11×7，宝箱 9×7，其余宽 9～15、高 7～11。
-- 房间外墙 1 格厚。房间外框在槽位内的左上角 `ox ∈ [槽位左 + 3, 槽位左 + 26 − 3 − (w+2)]`，内部左上角 = `(ox+1, oy+1)`，随机取一个值（保证相邻槽位的房间之间至少隔 6 格）。
+- 房间内部尺寸（瓦片）：起点 27×21，Boss 45×33，商店 33×21，宝箱 27×21，其余宽 27～45、高 21～33（旧版数值 × `ROOM_SCALE`）。
+- 房间外墙 1 格厚。房间外框在槽位内的左上角 `ox ∈ [槽位左 + 3, 槽位左 + 54 − 3 − (w+2)]`，内部左上角 = `(ox+1, oy+1)`，随机取一个值（保证相邻槽位的房间之间至少隔 6 格）。
 
 ### 6.2 步骤
 
@@ -224,7 +226,7 @@ menu ──新游戏/继续──▶ playing ◀──▶ paused
    - 门内 2 格范围（与门内侧两格切比雪夫距离 ≤ 2）禁止放障碍。
    - 模板：`pillars`（对称四柱，可带中心柱）、`blocks`（随机 2×2 石块，水平镜像，50% 再垂直镜像）、`cross`（中心十字，隔一格放一个）、`ring`（围绕中心的矩形环，坑）、`pits`（2～4 个坑池，镜像）、`corners`（四角 L 形石柱）、`lanes`（交错的短墙段）。Boss 房间在 `open` 与四角石柱之间二选一。
    - 障碍不超过内部格数的 12%。放完后在房间内部做连通性洪泛（坑也算阻挡），要求所有可走格属于同一连通块；否则换模板重试，8 次失败则 `open`。
-8. **装饰**。地面格 9% 概率放装饰（裂纹、骨头、苔藓、碎石、血迹、蛛网、水洼），左右镜像放置；门内 1 格不放。墙面格（下方是地板的墙）12% 概率放火把。
+8. **装饰**。地面格 3.5% 概率放装饰（裂纹、骨头、苔藓、碎石、血迹、蛛网、水洼），左右镜像放置；门内 1 格不放。走廊地面 7%。墙面格（下方是地板的墙）12% 概率放火把。（房间放大 3 倍后密度调低，避免 9 倍面积下显得杂乱。）
 9. **校验**。从起点房间中心对可走瓦片做洪泛：每个房间中心都可达；房间数在范围内；五种类型齐全；Boss 是叶子。不通过则换子种子重来（`hashInt(seed, floor, attempt)`），最多 50 次。
 10. **兜底**。50 次都失败时用固定布局：8 个房间排成一条直线，类型依次为 Start、Normal、Normal、Treasure、Elite、Normal、Shop、Boss（始终有效）。生成函数最外层再包一层 `try/catch`，任何异常都回退到兜底布局。**绝不允许卡死或抛出未捕获异常。**
 
@@ -244,11 +246,11 @@ menu ──新游戏/继续──▶ playing ◀──▶ paused
 
 | 层 | 怪物池（费用 / 权重） | 每房间预算 |
 |---|---|---|
-| 1 | slime 1/5，skeleton 2/3，archer 2/2 | 5～8 |
-| 2 | slime 1/2，skeleton 2/4，archer 2/3，ghost 3/3，guard 4/1 | 8～11 |
-| 3 | skeleton 2/4，archer 2/3，ghost 3/3，guard 4/2 | 12～16 |
+| 1 | slime 1/5，skeleton 2/3，archer 2/2 | 10～15 |
+| 2 | slime 1/2，skeleton 2/4，archer 2/3，ghost 3/3，guard 4/1 | 16～22 |
+| 3 | skeleton 2/4，archer 2/3，ghost 3/3，guard 4/2 | 24～32 |
 
-按预算随机抽取（不超过预算），每种最少 1 个、最多 4 个；精英房间 = 1 个精英 + 预算一半的随从；Boss 房间只有 Boss。出生点离门至少 4 格。
+按预算随机抽取（不超过预算），每种最少 1 个、最多 6 个；精英房间 = 1 个精英 + 预算一半的随从；Boss 房间只有 Boss。出生点离门至少 4 格。
 
 ## 7. 战斗系统（M4 设计）
 
@@ -656,3 +658,25 @@ menu ──新游戏/继续──▶ playing ◀──▶ paused
   - `contracts.ts` 的 `IPlayer` 新增 `jumpHeight: number; landTime: number;`；`entities/Player.ts` 常量 `JUMP_HEIGHT = 14`、`LAND_TIME = 0.12`。闪避期间 `progress = 1 − dodgeTime / DODGE_DURATION`，`jumpHeight = sin(progress·π)·14`；起跳瞬间 `landTime = 0` 并 `fx.burst('dust', x, y+hh)` + `fx.ring(x, y+hh, 8, '#b9b7c4', 0.14)`；闪避结束归零 `jumpHeight`、置 `landTime = 0.12` 并迸发落地尘土 + 更大圆环（半径 11、时长 0.18）；`landTime` 每帧递减，`reset / resetProgress / 死亡` 归零。
   - 渲染（2D `Renderer.drawEntity` 与 Three `ThreeWorld.drawEntity` 同逻辑）：玩家影子拆成两层——外圈淡影 `sw·1.45`（alpha `0.14·(1−0.4jr)`）与内圈实影 `sw`（alpha `0.34·(1−0.35jr)`，`sw = 18·(1−0.3jr)`，`jr = min(1, jump/14)`），跳得越高影子越小越淡；人物精灵与武器整体上移 `jumpHeight`（武器姿态用 `ry − jumpHeight` 计算肩部与握柄）；闪避残影的基准 y 抬升 `jump·0.5`（`ry − jump*0.5 − dy*k*9 + hh`），随跳跃拉出弧线。`PixelRenderer.shadow` 增加可选 `alpha` 参数。
   - 测试：`tests/player.test.ts` 新增「跳跃闪避：离地高度按弧线先升后落，落地归零并有余韵与落地尘土」。
+
+### 17.7 战斗反馈分级 / 连击 / 无敌反馈 / WebGL 坐标修复（2026-12 第五批，品质升级 P1）
+
+- **伤害类型 → 反馈表（`combat/DamageSystem.ts`）**：`FEEDBACK: Record<DamageKind, Feedback>` 决定每种伤害的爆点 / 圆环 / 音效 / 顿帧 / 飘字颜色 / 敌人白闪时长：
+  - `melee`：`hit` 爆点 + `hit` 音 + 30ms 顿帧 + 红色飘字；`projectile`：同爆点与音，顿帧 20ms；
+  - `aoe`：`spark` 爆点 + 橙色环（半径 10）+ 50ms 顿帧 + 亮橙飘字 `#ffb066`；
+  - `dot`：**不顿帧、不播打击音、不累加连击**，只出小号飘字（灼烧橙 `#ff9a4a` / 中毒绿 `#9be05a`，由 `DamageInfo.status` 区分）与极小元素粒子（灼烧 `ember`、中毒 `poison`），白闪缩短为 0.05s；
+  - `thorns`：`spark` 爆点、无音、无顿帧、淡紫飘字 `#c9a6ff`；`summon`：`magic` 爆点 + `hit` 音（无顿帧）、青绿飘字 `#8ee8d0`；
+  - 暴击统一覆盖：`crit` 爆点 + 橙金环（半径 11、0.16s）+ `crit` 音 + 60ms 顿帧 + 橙金大字。
+  - 导出 `DAMAGE_TEXT_COLORS` 供测试与 UI 引用。`DamageInfo` 新增可选 `status?: StatusType`；`CombatSystem.updateStatuses` 跳伤时传入 `status: s.type`。
+  - 击杀反馈：普通怪紫色环（14）；精英额外 `crit` 爆点 + 金色环（20、0.3s）+ `ui:toast`「精英击杀」；Boss 额外 `explosion` 爆点 + 大橙金环（26、0.45s）。
+- **连击（`contracts.ts` 新增 `COMBO_WINDOW = 3`，`IPlayer` 新增 `combo / comboTimer / maxCombo`）**：
+  - `DamageSystem.damageEnemy` 中非持续伤害（且实际造成伤害）后 `combo++`、`comboTimer = COMBO_WINDOW`、更新 `maxCombo`；`Player.update` 递减计时，归零时 `combo = 0`；`Player.takeDamage`（只要未处于无敌并真正结算，即使全被护盾吸收）立刻清零；`resetProgress / reset / 死亡` 清零；不写入存档。
+  - `GameHUD.drawCombo`：连击 ≥ 2 时在小地图下方（逻辑 8,78）显示石质小牌「连击 ×N」+ 底部剩余时间条；2～9 米白、10～24 金色、≥25 橙红；末尾 0.5 秒闪烁；PC 与触摸模式共用。
+- **无敌帧 / 受击可见反馈（`renderer/feedback.ts` 共享规则，2D 与 Three 双路径共用）**：
+  - `contracts.ts` 导出 `HIT_INVULN = 0.8`（原 `Player.ts` 私有常量移入契约）；`invulnBlinkAlpha(player, elapsed)`：无敌期间（非闪避中）以 8Hz 在 0.4 / 1.0 不透明度之间闪烁，人物精灵、手持武器与双手像素一起应用（`Renderer.drawEntity/drawWeapon`、`ThreeWorld.drawEntity/drawWeapon`）；
+  - `hurtRing(player)`：受击后 `HIT_INVULN` 开始的前 0.3 秒内，在脚下画红色脉冲环（半径 9→14、透明度 0.7→0），2D 用 `PixelRenderer.circle` + `globalAlpha`，Three 用 `ringTex` 精灵 + 透明度；闪避无敌不算"刚受伤"；
+  - `hurtFlashColor(isPlayer, flash)`：玩家受击剪影改为红色 `#ff6b6b`，敌人仍为白色。
+- **WebGL 路径修复（`renderer/ThreeWorld.ts`）**：
+  - `drawCanvasSprite(tex, cx, cyScene, ...)` 的 `cyScene` 改为直接使用场景坐标（y 向上）。此前该函数对传入的 y 再做一次 `LOGICAL_H − cy` 取反，而所有调用点（影子 `discTex`、蓄力环 / 受伤环 `ringTex`、地刺 `trapTex`、地面装备底光、手部像素 `handTex`、FxSink 的 `ring` / `circleFill`）传入的已经是场景 y，导致这些元素在 WebGL 模式下被画到屏幕外（影子、技能扩散环、范围预警圈填充、蓄力环均不可见）。
+  - `ringTex` 圆环改为 2px 厚（半径 24～28 的双像素环），缩小时最近邻采样不再大量丢像素；所有扩散环（升级、暴击、落点、冲击波、预警圈）在 WebGL 下恢复可见。
+- **测试**：新增 `tests/feedback.test.ts`（DoT 不顿帧 / 不累加连击 / 按元素配色，近战与弹道顿帧档位，暴击覆盖，范围 / 反伤 / 召唤差异，精英击杀提示，`feedback.ts` 纯函数规则）；`tests/player.test.ts` 新增连击超时 / 受伤 / 重开清零用例；`tests/helpers/fakeWorld.ts` 的 `fx` 替身新增 `burst / text / ring` 调用记录与玩家连击字段。

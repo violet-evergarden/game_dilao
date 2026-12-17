@@ -10,7 +10,7 @@ import type {
   IWorld,
   InputState,
 } from '../src/core/contracts';
-import { TileType } from '../src/core/contracts';
+import { COMBO_WINDOW, TileType } from '../src/core/contracts';
 import { TileMap } from '../src/dungeon/TileMap';
 import { Player } from '../src/entities/Player';
 import { AnimationManager } from '../src/renderer/AnimationManager';
@@ -305,6 +305,34 @@ describe('Player', () => {
     // 落地余韵随时间归零
     for (let i = 0; i < 12; i++) player.update(1 / 60);
     expect(player.landTime).toBe(0);
+  });
+
+  it('连击：窗口超时清零，受伤清零，最高连击保留，重开一局清零', () => {
+    const { player } = makeEnv();
+    player.combo = 5;
+    player.comboTimer = COMBO_WINDOW;
+    player.maxCombo = 7;
+    // 3 秒窗口内连击保留
+    for (let i = 0; i < 60; i++) player.update(1 / 60);
+    expect(player.combo).toBe(5);
+    expect(player.comboTimer).toBeGreaterThan(0);
+    // 超过窗口后清零
+    for (let i = 0; i < 130; i++) player.update(1 / 60);
+    expect(player.combo).toBe(0);
+    expect(player.comboTimer).toBe(0);
+    expect(player.maxCombo).toBe(7);
+    // 受伤立刻打断连击
+    player.combo = 9;
+    player.comboTimer = 2;
+    player.maxCombo = 9;
+    expect(player.takeDamage(1, null, 'melee')).toBe(1);
+    expect(player.combo).toBe(0);
+    expect(player.comboTimer).toBe(0);
+    expect(player.maxCombo).toBe(9);
+    // 新开一局清零
+    player.resetProgress();
+    expect(player.combo).toBe(0);
+    expect(player.maxCombo).toBe(0);
   });
 
   it('闪避冷却 0.8 秒内不能再次闪避', () => {

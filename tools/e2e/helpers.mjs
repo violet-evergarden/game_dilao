@@ -29,7 +29,8 @@ export const waitFor = async (page, pred, timeoutMs = 3000, stepMs = 80) => {
   return v;
 };
 
-/** 进入指定类型的房间，并让玩家自动瞄准、追击最近的敌人（机器人只在当前层有效，重开新局后要 stopBot） */
+/** 进入指定类型的房间，并让玩家自动瞄准、追击最近的敌人（机器人只在当前层有效，重开新局后要 stopBot）
+ *  搜索半径 1200 像素：房间放大 3 倍后对角线接近 900 像素，仍用旧的 400 会看不到远处的怪而原地发呆 */
 export const enterRoom = (page, type, boost = {}) =>
   page.eval(`(() => {
     const w = window.__abyss.world;
@@ -43,7 +44,7 @@ export const enterRoom = (page, type, boost = {}) =>
     w.input.poll = () => {
       window.__origPoll();
       w.input.isTouchFlag = true; w.input.state.aimMode = 'auto';
-      const p = w.player; const e = w.nearestEnemy(p.x, p.y, 400); const s = w.input.state;
+      const p = w.player; const e = w.nearestEnemy(p.x, p.y, 1200); const s = w.input.state;
       if (e) { const dx = e.x - p.x, dy = e.y - p.y, d = Math.hypot(dx, dy); s.moveX = d > 18 ? dx / d : 0; s.moveY = d > 18 ? dy / d : 0; }
       else { s.moveX = 0; s.moveY = 0; }
     };

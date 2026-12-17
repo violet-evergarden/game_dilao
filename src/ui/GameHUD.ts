@@ -12,7 +12,7 @@
  * 触摸模式：顶部状态栏（心形生命 + 经验条 + 金币）、顶部居中武器条、右侧竖排装备栏、
  * 左下道具格；操作按钮位于右半屏（见 touchLayout.ts）。
  */
-import { LOGICAL_W, MAX_FLOORS, RARITY_COLORS, RoomType, SWORD_WAVE_MAX_CHARGE } from '../core/contracts';
+import { COMBO_WINDOW, LOGICAL_W, MAX_FLOORS, RARITY_COLORS, RoomType, SWORD_WAVE_MAX_CHARGE } from '../core/contracts';
 import type { EquipmentInstance, IEnemy, IInput, IScreen, IWorld } from '../core/contracts';
 import { ITEM_BY_ID } from '../data/items';
 import { WEAPON_DEFS } from '../data/weapons';
@@ -126,6 +126,7 @@ export class GameHUD implements IScreen {
     this.drawBagButton(ctx);
     this.drawPrompt(ctx, touch);
     this.drawBossBar(ctx, touch);
+    this.drawCombo(ctx);
     drawToasts(ctx);
     if (touch) {
       const wKind = this.world.player.weapon?.kind;
@@ -581,6 +582,27 @@ export class GameHUD implements IScreen {
     const y = touch ? 316 : 262;
     panel(ctx, x, y, w, 18, { fill: THEME.panelDeep, border: THEME.accent, corners: false });
     text(ctx, label, x + 7, y + 3, { color: THEME.text });
+  }
+
+  /** 连击提示：小地图下方（左上区域，避开 Boss 血条与提示横幅）；连击 ≥ 2 时显示，末尾 0.5 秒闪烁。
+   *  触摸模式下道具格在小地图正下方（4..55），连击牌右移到 x=60 避免重叠。 */
+  private drawCombo(ctx: CanvasRenderingContext2D): void {
+    const p = this.world.player;
+    if (p.combo < 2 || p.dead) return;
+    if (p.comboTimer < 0.5 && Math.floor(p.comboTimer * 16) % 2 === 0) return;
+    const tier = p.combo >= 25 ? 2 : p.combo >= 10 ? 1 : 0;
+    const color = tier === 2 ? '#ff8a3c' : tier === 1 ? THEME.accent : THEME.text;
+    const label = `连击 ×${p.combo}`;
+    const w = PixelFont.measure(label) + 16;
+    const x = this.input.isTouch ? 60 : 8;
+    const y = 78;
+    ctx.globalAlpha = 0.82;
+    PixelRenderer.panel(ctx, x, y, w, 17, { fill: THEME.panelDeep, border: tier === 0 ? THEME.border : color, corners: false });
+    ctx.globalAlpha = 1;
+    text(ctx, label, x + 8, y + 4, { color });
+    // 连击剩余时间条（随 COMBO_WINDOW 缩短）
+    const ratio = Math.max(0, Math.min(1, p.comboTimer / COMBO_WINDOW));
+    PixelRenderer.fillRect(ctx, x + 2, y + 15, Math.round((w - 4) * ratio), 1, color);
   }
 
   private drawBossBar(ctx: CanvasRenderingContext2D, touch: boolean): void {

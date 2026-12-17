@@ -14,7 +14,8 @@ export default async (page) => {
   s = await info(page);
   assert(s.state === 'playing' && s.saved, '新游戏应进入游玩状态并写入存档');
 
-  await enterRoom(page, 1, { attack: 14 });
+  // 房间放大 3 倍后单间怪物更多；给测试机器人更高的攻击与生命，避免随机种子下机器人被磨死导致流程断言偶发失败
+  await enterRoom(page, 1, { attack: 24, maxHp: 80 });
   await page.wait(300);
   await page.mouseMove(640, 360);
   await page.mouseDown(640, 360);

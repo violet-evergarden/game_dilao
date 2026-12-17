@@ -11,7 +11,7 @@ import type {
   PlayerStats,
   ViewDir,
 } from '../core/contracts';
-import { SWORD_WAVE_COOLDOWN, SWORD_WAVE_MAX_CHARGE } from '../core/contracts';
+import { HIT_INVULN, SWORD_WAVE_COOLDOWN, SWORD_WAVE_MAX_CHARGE } from '../core/contracts';
 import { WEAPON_DEFS } from '../data/weapons';
 import { approach } from '../core/math';
 import { Entity } from './Entity';
@@ -31,7 +31,6 @@ const DODGE_END_FACTOR = 0.3;
 /** 跳跃闪避的最大离地高度（像素）与落地余韵时长（秒） */
 const JUMP_HEIGHT = 14;
 const LAND_TIME = 0.12;
-const HIT_INVULN = 0.8;
 const HURT_FLASH = 0.15;
 const ACCEL = 900;
 const DECEL = 1400;
@@ -75,6 +74,9 @@ export class Player extends Entity implements IPlayer {
   accessories: (EquipmentInstance | null)[] = [null, null];
   upgrades: Record<string, number> = {};
   invuln = 0;
+  combo = 0;
+  comboTimer = 0;
+  maxCombo = 0;
   dodgeTime = 0;
   /** 跳跃闪避离地高度（像素） */
   jumpHeight = 0;
@@ -150,6 +152,9 @@ export class Player extends Entity implements IPlayer {
     this.viewDir = 'down';
     this.jumpHeight = 0;
     this.landTime = 0;
+    this.combo = 0;
+    this.comboTimer = 0;
+    this.maxCombo = 0;
     this.dead = false;
     this.alive = true;
     this.regenAcc = 0;
@@ -169,6 +174,10 @@ export class Player extends Entity implements IPlayer {
     this.px = this.x;
     this.py = this.y;
     if (this.invuln > 0) this.invuln = Math.max(0, this.invuln - dt);
+    if (this.comboTimer > 0) {
+      this.comboTimer = Math.max(0, this.comboTimer - dt);
+      if (this.comboTimer === 0) this.combo = 0;
+    }
     if (this.dodgeCooldown > 0) this.dodgeCooldown = Math.max(0, this.dodgeCooldown - dt);
     if (this.flash > 0) this.flash = Math.max(0, this.flash - dt);
     if (this.attackPose > 0) this.attackPose = Math.max(0, this.attackPose - dt);
@@ -346,6 +355,10 @@ export class Player extends Entity implements IPlayer {
       remaining -= absorbed;
     }
 
+    // 受伤打断连击
+    this.combo = 0;
+    this.comboTimer = 0;
+
     let dealt = 0;
     if (remaining > 0) {
       const before = this.hp;
@@ -365,6 +378,8 @@ export class Player extends Entity implements IPlayer {
       this.dodgeTime = 0;
       this.jumpHeight = 0;
       this.landTime = 0;
+      this.combo = 0;
+      this.comboTimer = 0;
       this.world.anim.play(this.anim, this.sprite, 'death', true);
       this.world.events.emit('player:died');
     }
@@ -402,6 +417,8 @@ export class Player extends Entity implements IPlayer {
     this.dodgeDirX = 0;
     this.dodgeDirY = 0;
     this.invuln = 0;
+    this.combo = 0;
+    this.comboTimer = 0;
     this.flash = 0;
     this.attackPose = 0;
     this.charging = false;

@@ -57,6 +57,9 @@ export function makePlayer(over: Partial<IPlayer> = {}): IPlayer {
     accessories: [null, null],
     upgrades: {},
     invuln: 0,
+    combo: 0,
+    comboTimer: 0,
+    maxCombo: 0,
     dodgeTime: 0,
     jumpHeight: 0,
     landTime: 0,
@@ -226,6 +229,9 @@ export interface EnemyLogs {
   spawnEnemy: { defId: string; x: number; y: number; room: IRoom; opts?: { elite?: boolean; delay?: number } }[];
   floorPoints: { room: IRoom; minDoorDist?: number }[];
   spriteDraws: { key: string; x: number; y: number }[];
+  bursts: { kind: string; x: number; y: number }[];
+  texts: { x: number; y: number; text: string; color: string; big: boolean }[];
+  rings: { x: number; y: number; radius: number; color: string; duration: number }[];
 }
 
 export interface FakeWorld extends IWorld {
@@ -255,6 +261,9 @@ export function makeWorld(over: Partial<FakeWorld> = {}): FakeWorld {
     spawnEnemy: [],
     floorPoints: [],
     spriteDraws: [],
+    bursts: [],
+    texts: [],
+    rings: [],
   };
   const pickupLogs: FakeWorld['pickupLogs'] = [];
   const droppedEquipment: FakeWorld['droppedEquipment'] = [];
@@ -310,9 +319,15 @@ export function makeWorld(over: Partial<FakeWorld> = {}): FakeWorld {
       update() {},
       render() {},
       clear() {},
-      burst() {},
-      text() {},
-      ring() {},
+      burst(kind: string, x: number, y: number) {
+        logs.bursts.push({ kind, x, y });
+      },
+      text(x: number, y: number, t: string, color: string, big = false) {
+        logs.texts.push({ x, y, text: t, color, big });
+      },
+      ring(x: number, y: number, radius: number, color: string, duration: number) {
+        logs.rings.push({ x, y, radius, color, duration });
+      },
       slash(x: number, y: number, angle: number, range: number, arc: number, color: string) {
         logs.slashes.push({ x, y, angle, range, arc, color });
       },

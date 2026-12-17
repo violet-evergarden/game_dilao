@@ -207,7 +207,7 @@ export class CombatSystem implements ICombatSystem {
           // 不足 1 点的伤害先累计，避免小额持续伤害被取整放大
           if (s.tick >= DOT_INTERVAL && dmg >= 1) {
             s.tick = 0;
-            world.damage.damageEnemy(e, dmg, { kind: 'dot' });
+            world.damage.damageEnemy(e, dmg, { kind: 'dot', status: s.type });
             if (!isTargetable(e)) break;
           }
         }

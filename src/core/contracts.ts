@@ -32,6 +32,10 @@ export const STORAGE_PREFIX = 'abyss-dungeon:';
 export const SWORD_WAVE_MAX_CHARGE = 3;
 /** 剑气斩释放后的冷却（秒） */
 export const SWORD_WAVE_COOLDOWN = 1.0;
+/** 玩家受击后的无敌时长（秒）；渲染层据此在刚受伤的 0.3 秒内画脉冲环、无敌期间闪烁 */
+export const HIT_INVULN = 0.8;
+/** 连击窗口（秒）：超过该时间没有新的非持续伤害命中则连击清零 */
+export const COMBO_WINDOW = 3;
 
 // ============================================================
 // 基础类型
@@ -851,6 +855,12 @@ export interface IPlayer extends IEntity {
   upgrades: Record<string, number>;
   /** 受击无敌剩余时间（秒） */
   invuln: number;
+  /** 连击数：非持续伤害命中累加；超过 COMBO_WINDOW 秒无命中或玩家受伤清零（不存档） */
+  combo: number;
+  /** 连击剩余时间（秒） */
+  comboTimer: number;
+  /** 本局最高连击（结算展示用，不存档） */
+  maxCombo: number;
   /** 闪避位移剩余时间（秒） */
   dodgeTime: number;
   /** 跳跃闪避时的离地高度（像素，0 = 站在地面）：渲染层把人物与武器抬高、影子留在地面 */
@@ -1091,6 +1101,8 @@ export interface DamageInfo {
   knockY: number;
   /** 无视防御的比例 0..1 */
   armorPen: number;
+  /** kind === 'dot' 时标明是哪一种持续伤害（灼烧 / 中毒），用于区分飘字颜色与小粒子 */
+  status?: StatusType;
 }
 
 /** 一次攻击的可变参数。道具钩子可以在攻击前修改它。 */
