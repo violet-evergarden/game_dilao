@@ -14,8 +14,8 @@ import type {
 import { angleTo } from '../core/math';
 import { scaleEnemyStats } from '../data/enemies';
 import { Entity } from './Entity';
-import { Palette } from '../renderer/Palette';
 import { PixelRenderer } from '../renderer/PixelRenderer';
+import { ELITE_RING_COLOR, ELITE_SCALE, eliteRingRadius, eliteTint } from '../renderer/feedback';
 
 // 与 contracts.ts 的 TileType / TILE 一致（contracts 只允许 type 导入）
 const TILE_SIZE = 16;
@@ -34,6 +34,9 @@ const RANGED_TELEGRAPH_WIDTH = 2;
 const GUARD_RECOVER = 0.7;
 const GUARD_TELEGRAPH_OFFSET = 12;
 const GUARD_TELEGRAPH_RADIUS = 20;
+/** 史莱姆扑击 / 骷髅突进的直线预警宽度（约等于怪物身宽，第 8 批 V5） */
+const SLIME_HOP_TELEGRAPH_WIDTH = 10;
+const MELEE_TELEGRAPH_WIDTH = 8;
 const GUARD_SLASH_RANGE = 26;
 const GUARD_SLASH_ARC = (100 * Math.PI) / 180;
 const GUARD_SLASH_COLOR = '#d1403f';
@@ -254,10 +257,11 @@ export class Enemy extends Entity implements IEnemy {
       this.updateMelee(dt, speedMul, sees);
     }
 
-    // 动画：受伤 > 攻击动作 > 移动 > 待机
+    // 动画：受伤 > 攻击动作 > 追击（更快步频）> 移动 > 待机
     let animName: string;
     if (this.flash > 0) animName = 'hurt';
     else if (this.state === 'windup' || this.state === 'attack') animName = 'attack';
+    else if (this.state === 'chase') animName = 'chase';
     else if (this.x !== this.px || this.y !== this.py) animName = 'walk';
     else animName = 'idle';
     world.anim.play(this.anim, this.sprite, animName);
@@ -440,6 +444,18 @@ export class Enemy extends Entity implements IEnemy {
       this.facing = this.lockedAngle;
       this.attackTimer = this.def.attackCooldown * this.cooldownMul;
       this.setState('windup');
+      // 扑击预警（第 8 批 V5）：从当前位置到落点的直线预警带，宽度约等于身宽
+      if (sees) {
+        const hopDist = this.def.speed * SLIME_HOP_SPEED_MUL * HOP_DURATION;
+        this.world.fx.telegraphLine(
+          this.x,
+          this.y,
+          this.x + Math.cos(this.lockedAngle) * hopDist,
+          this.y + Math.sin(this.lockedAngle) * hopDist,
+          SLIME_HOP_TELEGRAPH_WIDTH,
+          this.def.windup,
+        );
+      }
     } else {
       this.setState('idle');
     }
@@ -519,6 +535,15 @@ export class Enemy extends Entity implements IEnemy {
       this.attackTimer = this.def.attackCooldown * this.cooldownMul;
       this.attackHit = false;
       this.setState('windup');
+      // 突进预警（第 8 批 V5）：标出冲刺方向与距离的直线预警带
+      world.fx.telegraphLine(
+        this.x,
+        this.y,
+        this.x + Math.cos(this.lockedAngle) * MELEE_DASH_DISTANCE,
+        this.y + Math.sin(this.lockedAngle) * MELEE_DASH_DISTANCE,
+        MELEE_TELEGRAPH_WIDTH,
+        this.def.windup,
+      );
       return;
     }
     this.setState('chase');
@@ -689,16 +714,30 @@ export class Enemy extends Entity implements IEnemy {
     this.world.anim.play(this.anim, this.sprite, 'death', true);
   }
 
-  /** 精英自定义绘制：脚下金色抖动圆环 + 2 倍精灵 */
+  /**
+   * 精英自定义绘制（第 8 批 V5 与 Three 路径统一）：脚下金色脉动圆环 + 1.5 倍精灵 + 词条色调半透明覆层
+   * （狂战赤红 / 铁甲钢蓝 / 普通精英文金）。
+   */
   private drawElite(ctx: CanvasRenderingContext2D, world: IWorld): void {
     const t = world.time.elapsed;
-    const r = Math.round(Math.max(this.hw, this.hh) + 5 + Math.sin(t * 8) * 1.2);
-    PixelRenderer.circle(ctx, Math.round(this.x), Math.round(this.y + this.hh), r, Palette.gold3, false);
-    world.sprites.drawAnim(ctx, this.sprite, this.anim, this.x, this.y + this.hh, {
-      flipX: Math.cos(this.facing) < 0,
+    const r = eliteRingRadius(this, t);
+    PixelRenderer.circle(ctx, Math.round(this.x), Math.round(this.y + this.hh), r, ELITE_RING_COLOR, false);
+    const flipX = Math.cos(this.facing) < 0;
+    const gy = this.y + this.hh;
+    world.sprites.drawAnim(ctx, this.sprite, this.anim, this.x, gy, {
+      flipX,
       flash: this.flash > 0 ? '#ffffff' : undefined,
       alpha: this.alpha,
-      scale: 2,
+      scale: ELITE_SCALE,
     });
+    // 精英色调覆层：受击白闪期间不叠，避免盖住受击反馈
+    if (this.flash <= 0) {
+      world.sprites.drawAnim(ctx, this.sprite, this.anim, this.x, gy, {
+        flipX,
+        flash: eliteTint(this),
+        alpha: this.alpha * 0.32,
+        scale: ELITE_SCALE,
+      });
+    }
   }
 }

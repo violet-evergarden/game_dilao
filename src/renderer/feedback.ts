@@ -46,3 +46,20 @@ export function hurtFlashColor(isPlayer: boolean, flash: number): string | undef
   if (flash <= 0) return undefined;
   return isPlayer ? PLAYER_HURT_FLASH : '#ffffff';
 }
+
+/** 精英怪体型缩放：碰撞盒按 1.5 倍缩放（scaleEnemyStats），两条渲染路径的精灵也统一按 1.5 倍绘制 */
+export const ELITE_SCALE = 1.5;
+/** 精英光环颜色（金色脉动圆环，2D 与 Three 共用） */
+export const ELITE_RING_COLOR = '#ffd24a';
+
+/** 精英怪色调：狂战 → 赤红、铁甲 → 钢蓝、普通精英 → 金色（半透明剪影叠层用） */
+export function eliteTint(enemy: { berserk: boolean; tank: boolean }): string {
+  if (enemy.berserk) return '#ff6a5a';
+  if (enemy.tank) return '#9fc4ff';
+  return ELITE_RING_COLOR;
+}
+
+/** 精英光环半径（随脉动）：以碰撞半宽高为基准，2D 与 Three 共用 */
+export function eliteRingRadius(enemy: { hw: number; hh: number }, elapsed: number): number {
+  return Math.round(Math.max(enemy.hw, enemy.hh) + 6 + Math.sin(elapsed * 8) * 1.2);
+}

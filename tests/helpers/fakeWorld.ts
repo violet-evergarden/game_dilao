@@ -228,7 +228,7 @@ export interface EnemyLogs {
   animPlay: { name: string; restart: boolean }[];
   spawnEnemy: { defId: string; x: number; y: number; room: IRoom; opts?: { elite?: boolean; delay?: number } }[];
   floorPoints: { room: IRoom; minDoorDist?: number }[];
-  spriteDraws: { key: string; x: number; y: number }[];
+  spriteDraws: { key: string; x: number; y: number; flash?: string; scale?: number; alpha?: number }[];
   bursts: { kind: string; x: number; y: number }[];
   texts: { x: number; y: number; text: string; color: string; big: boolean }[];
   rings: { x: number; y: number; radius: number; color: string; duration: number }[];
@@ -297,8 +297,15 @@ export function makeWorld(over: Partial<FakeWorld> = {}): FakeWorld {
     settings: { master: 1, sfx: 1, music: 1, shake: true, damageNumbers: true, fullscreen: false },
     sprites: {
       draw() {},
-      drawAnim(_ctx: CanvasRenderingContext2D, key: string, _anim: AnimState, x: number, y: number) {
-        logs.spriteDraws.push({ key, x, y });
+      drawAnim(
+        _ctx: CanvasRenderingContext2D,
+        key: string,
+        _anim: AnimState,
+        x: number,
+        y: number,
+        o?: { flash?: string; scale?: number; alpha?: number },
+      ) {
+        logs.spriteDraws.push({ key, x, y, flash: o?.flash, scale: o?.scale, alpha: o?.alpha });
       },
     },
     anim: {

@@ -7,6 +7,7 @@ import type { IRoom } from '../src/core/contracts';
 import { Enemy } from '../src/entities/Enemy';
 import { Projectile } from '../src/entities/Projectile';
 import { ENEMY_DEFS } from '../src/data/enemies';
+import { ELITE_SCALE, eliteTint } from '../src/renderer/feedback';
 import { makePlayer, makeWorld } from './helpers/fakeWorld';
 import type { FakeWorld } from './helpers/fakeWorld';
 
@@ -299,9 +300,43 @@ describe('Enemy 基础', () => {
     const { ctx, rects } = fakeCtx();
     expect(() => elite.render!(ctx, world)).not.toThrow();
     expect(rects.length).toBeGreaterThan(0);
-    expect(world.logs.spriteDraws).toHaveLength(1);
+    // 主精灵 + 精英色调覆层（第 8 批 V5）；两条渲染路径统一 1.5 倍体型
+    expect(world.logs.spriteDraws).toHaveLength(2);
     expect(world.logs.spriteDraws[0].key).toBe('slime');
     expect(world.logs.spriteDraws[0].y).toBe(60 + elite.hh);
+    expect(world.logs.spriteDraws[0].scale).toBe(ELITE_SCALE);
+    expect(world.logs.spriteDraws[1].flash).toBe(eliteTint(elite));
+    expect(world.logs.spriteDraws[1].scale).toBe(ELITE_SCALE);
+    expect(world.logs.spriteDraws[1].alpha).toBeCloseTo(0.32, 5);
+  });
+
+  it('精英色调按词条区分：狂战赤红、铁甲钢蓝、普通精英文金；受击白闪时不叠色调覆层', () => {
+    const world = makeWorld();
+    const room = makeRoom();
+    const { ctx } = fakeCtx();
+    const e = new Enemy(world, ENEMY_DEFS.slime, 50, 60, room, true);
+
+    e.berserk = true;
+    e.render!(ctx, world);
+    expect(world.logs.spriteDraws[1].flash).toBe('#ff6a5a');
+
+    e.berserk = false;
+    e.tank = true;
+    world.logs.spriteDraws.length = 0;
+    e.render!(ctx, world);
+    expect(world.logs.spriteDraws[1].flash).toBe('#9fc4ff');
+
+    e.tank = false;
+    world.logs.spriteDraws.length = 0;
+    e.render!(ctx, world);
+    expect(world.logs.spriteDraws[1].flash).toBe('#ffd24a');
+
+    // 受击白闪期间只画主精灵（白色剪影），不叠色调
+    e.flash = 0.1;
+    world.logs.spriteDraws.length = 0;
+    e.render!(ctx, world);
+    expect(world.logs.spriteDraws).toHaveLength(1);
+    expect(world.logs.spriteDraws[0].flash).toBe('#ffffff');
   });
 });
 
@@ -477,5 +512,47 @@ describe('Enemy AI', () => {
     tele.onFire!();
     expect(world.logs.playerDamage).toHaveLength(0);
     expect(world.logs.slashes).toHaveLength(1);
+  });
+});
+
+describe('怪物追击与攻击预警（第 8 批 V5）', () => {
+  it('追击状态播放步频更快的 chase 动画', () => {
+    const { world, enemy } = setup('skeleton', { x: 100, y: 100, playerX: 160, playerY: 100 });
+    enemy.update(0.02);
+    expect(enemy.state).toBe('chase');
+    expect(world.logs.animPlay.some((a) => a.name === 'chase')).toBe(true);
+  });
+
+  it('史莱姆扑击与骷髅突进在前摇开始时发出直线预警（方向 / 距离 / 宽度 / 时长）', () => {
+    const slime = setup('slime', { x: 100, y: 100, playerX: 130, playerY: 100 });
+    slime.enemy.update(0.01);
+    expect(slime.enemy.state).toBe('windup');
+    expect(slime.world.logs.telegraphLines).toHaveLength(1);
+    const sl = slime.world.logs.telegraphLines[0];
+    expect(sl.x0).toBeCloseTo(100, 5);
+    expect(sl.y0).toBeCloseTo(100, 5);
+    // 扑击距离 = 速度 × 3 × 0.35 秒：落点在目标方向、比玩家更远一点
+    expect(sl.x1).toBeGreaterThan(130);
+    expect(sl.y1).toBeCloseTo(100, 5);
+    expect(sl.width).toBe(10);
+    expect(sl.duration).toBeCloseTo(slime.enemy.def.windup, 5);
+    expect(sl.onFire).toBeUndefined();
+
+    const sk = setup('skeleton', { x: 100, y: 100, playerX: 115, playerY: 100 });
+    sk.enemy.update(0.01);
+    expect(sk.enemy.state).toBe('windup');
+    expect(sk.world.logs.telegraphLines).toHaveLength(1);
+    const line = sk.world.logs.telegraphLines[0];
+    expect(line.x0).toBeCloseTo(100, 5);
+    expect(line.x1).toBeCloseTo(128, 5); // 突进距离 28
+    expect(line.y1).toBeCloseTo(100, 5);
+    expect(line.width).toBe(8);
+    expect(line.duration).toBeCloseTo(sk.enemy.def.windup, 5);
+  });
+
+  it('史莱姆没看到玩家时的巡逻跳不显示预警', () => {
+    const { world, enemy } = setup('slime', { x: 100, y: 100, playerX: 400, playerY: 400 });
+    enemy.update(0.01);
+    expect(world.logs.telegraphLines).toHaveLength(0);
   });
 });

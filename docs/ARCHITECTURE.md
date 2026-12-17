@@ -738,3 +738,18 @@ menu ──新游戏/继续──▶ playing ◀──▶ paused
   - 绘制：Renderer 2D 在 `drawAnim` 之后用 `fillRect` 叠画；ThreeWorld 用 2×2 白色贴图精灵 `drawCanvasSprite(whiteTex, …)` 以 `z + 0.06` 叠在人物之上；两者都乘上无敌闪烁 / 实体透明度。
 - **移动拖尾**：常速行走的微小尘土拖尾（`Player.update` 中 `time.frame % 7 === 0` 的 `fx.trail`）原有已具备，本批未重复实现。
 - **测试**：新增 `tests/playerGear.test.ts`（7 项：无装备、板甲正面 5 块与对称、侧面 3 块、未知护甲、迅捷靴、双饰品、零分配复用）；`tests/player.test.ts` 的替身 `ANIMS` 补 `cast / pickup / victory` 并新增施法动画与拾取姿态两项测试。
+
+### 17.13 怪物追击动画、攻击预警补齐与精英表现统一（2026-12 第十二批，IMPLEMENTATION_PLAN V5）
+
+- **追击动画 `chase`**：`enemySprites.ts` 与 `bossSprites.ts` 的 `CHAR_ANIMS` 新增 `chase: { frames: [2,3,4,5], fps: 15, loop: true }`（复用步行 4 帧、步频从 10 提到 15）；`Enemy.update` 动画优先级改为 受伤 > 攻击动作 > 追击（`state === 'chase'`）> 移动（位移）> 待机。`tests/sprites.test.ts` 的 `requiredAnims` 对角色类加入 `chase`。
+- **怪物攻击前摇预警补齐**（`Enemy.ts`）：
+  - 史莱姆：看到玩家并进入前摇时，发出从当前位置沿 `lockedAngle` 到扑击落点（距离 = `speed × SLIME_HOP_SPEED_MUL × HOP_DURATION`）的 `fx.telegraphLine`，宽 10（`SLIME_HOP_TELEGRAPH_WIDTH`）、时长 = `def.windup`；未看到玩家时的巡逻跳不发预警。
+  - 骷髅兵：进入前摇时发出沿 `lockedAngle`、长 `MELEE_DASH_DISTANCE`（28）的 `fx.telegraphLine`，宽 8（`MELEE_TELEGRAPH_WIDTH`）、时长 = `def.windup`。
+  - 至此 5 种怪物全部有前摇预警：史莱姆 / 骷髅 / 弓手为直线预警，守卫为圆形预警，幽灵为接触型无前摇。
+- **精英表现统一（双路径）**：`renderer/feedback.ts` 新增 `ELITE_SCALE = 1.5`、`ELITE_RING_COLOR = '#ffd24a'`、`eliteTint(enemy)`（`berserk` 赤红 `#ff6a5a` / `tank` 钢蓝 `#9fc4ff` / 其余金色）、`eliteRingRadius(enemy, elapsed)`（`max(hw, hh) + 6 + sin(t·8)·1.2`）。
+  - Canvas2D：`Enemy.drawElite` 改为 1.5 倍精灵 + 金色圆环 + 受击白闪之外叠一层 `alpha 0.32` 的 `eliteTint` 剪影（原实现为 2 倍精灵且无换色）。
+  - Three.js：`ThreeWorld.drawEntity` 新增精英分支（此前完全缺失，精英按普通 16px 无环绘制）——`ringTex` 精灵画金色脉动环（`z − 0.015`）、主精灵 `scale = 1.5`、非受击时再叠一层 `alpha 0.32` 的色调剪影（`z + 0.02`）。
+  - 碰撞盒仍为 `scaleEnemyStats` 的 1.5 倍，表现与碰撞一致。
+- **精英房入场**：`World` 锁门时若房间类型为 `Elite`，对房内每个存活精英触发 `fx.ring(22, '#ffd24a', 0.5)` + `fx.burst('crit')`，并发出 `ui:toast`「精英房间」与轻微震屏。
+- **测试**：`tests/enemy.test.ts` 更新精英渲染断言（主精灵 + 色调覆层 2 次 drawAnim、`scale = 1.5`、`alpha 0.32`）并新增：精英词条色调区分与受击不叠色、chase 动画、史莱姆 / 骷髅预警参数（方向 / 距离 / 宽度 / 时长）、巡逻跳无预警；`tests/helpers/fakeWorld.ts` 的 `spriteDraws` 记录 `flash / scale / alpha`。
+- **分辨率评估（结论：暂缓）**：16px 怪物与 32px 主角经 V1 对照表与近两批截图确认仍是同一画风体系；升级怪物分辨率会牵动全部怪物帧（5 种 × 13 帧 = 65 帧重画）、`tests/sprites.test.ts` 尺寸期望、出生 / 碰撞观感与精英缩放，收益低于 V6 之后的 UI / 战斗 / 玩法批次；如需升级，建议放到产品完善阶段结合新怪物一起做。

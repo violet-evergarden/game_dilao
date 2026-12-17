@@ -23,7 +23,7 @@ import { Palette } from './Palette';
 import { PixelFont } from './PixelFont';
 import { playerSheet, playerViewDir } from './playerView';
 import { computeWeaponPose, HAND_COLORS, HAND_PATTERN } from './weaponView';
-import { hurtFlashColor, hurtRing, invulnBlinkAlpha, PLAYER_HURT_FLASH } from './feedback';
+import { ELITE_RING_COLOR, ELITE_SCALE, eliteRingRadius, eliteTint, hurtFlashColor, hurtRing, invulnBlinkAlpha, PLAYER_HURT_FLASH } from './feedback';
 import { playerGearRects } from './playerGear';
 import { pickFloorVariant } from './sprites/tileSprites';
 import { floorTheme, sampleDust } from './floorTheme';
@@ -979,6 +979,15 @@ export class ThreeWorld implements FxSink {
       }
     }
 
+    // 精英怪（第 8 批 V5，与 2D 路径 Enemy.drawElite 一致）：脚下金色脉动圆环 + 1.5 倍精灵 + 词条色调覆层
+    const elite = !isPlayer && !!(e as { elite?: boolean }).elite && !(e as { boss?: boolean }).boss;
+    const es = elite ? (e as unknown as { berserk: boolean; tank: boolean; hw: number; hh: number }) : null;
+    if (es) {
+      const r = eliteRingRadius(es, world.time.elapsed);
+      const size = (r * 2 + 2) * (64 / 56);
+      this.drawCanvasSprite(this.ringTex, rx, LOGICAL_H - (ry + e.hh), size, size, { z: z - 0.015, color: ELITE_RING_COLOR, alpha: 0.95 });
+    }
+
     // 朝向 / 精灵表（攻击 / 施法 / 攻击姿态时朝瞄准方向）
     let flipX = Math.cos(e.facing) < 0;
     let sheet = e.sprite;
@@ -1007,7 +1016,12 @@ export class ThreeWorld implements FxSink {
     }
 
     const gy = Math.round(ry - jump) + e.hh;
-    this.drawAnim(sheet, e.anim, rx, gy, { flipX, alpha: e.alpha * blink, flash, z });
+    const spriteScale = elite ? ELITE_SCALE : undefined;
+    this.drawAnim(sheet, e.anim, rx, gy, { flipX, alpha: e.alpha * blink, flash, z, scale: spriteScale });
+    // 精英词条色调覆层（狂战赤红 / 铁甲钢蓝 / 普通精英文金；受击白闪期间不叠）
+    if (es && e.flash <= 0) {
+      this.drawAnim(sheet, e.anim, rx, gy, { flipX, alpha: e.alpha * 0.32, flash: eliteTint(es), z: z + 0.02, scale: spriteScale });
+    }
     // 装备外观（第 8 批 V4）：用 2×2 白色贴图精灵在人物之上叠画肩甲 / 胸口宝石 / 靴口 / 坠饰
     if (isPlayer) {
       const gear = playerGearRects(world.player, pDir);

@@ -826,6 +826,8 @@ const GUARD_FRAMES: string[][] = [
 const CHAR_ANIMS: AnimSet = {
   idle: { frames: [0, 1], fps: 3, loop: true },
   walk: { frames: [2, 3, 4, 5], fps: 10, loop: true },
+  // 追击：复用步行 4 帧但步频更快（第 8 批 V5），追玩家时与巡逻 / 走位区分开
+  chase: { frames: [2, 3, 4, 5], fps: 15, loop: true },
   attack: { frames: [6, 7], fps: 14, loop: false },
   hurt: { frames: [8], fps: 8, loop: false },
   death: { frames: [9, 10, 11, 12], fps: 7, loop: false },

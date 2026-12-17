@@ -191,7 +191,7 @@ function expectedFrames(key: string): number {
 function requiredAnims(key: string): string[] {
   if (key === 'ally_wisp') return ['idle', 'walk'];
   if (IS_PLAYER.test(key)) return ['idle', 'walk', 'attack', 'hurt', 'death', 'dodge', 'cast', 'pickup', 'victory'];
-  if (CHARACTERS.test(key)) return ['idle', 'walk', 'attack', 'hurt', 'death'];
+  if (CHARACTERS.test(key)) return ['idle', 'walk', 'chase', 'attack', 'hurt', 'death'];
   return [];
 }
 
