@@ -35,3 +35,4 @@
 {"taskId": "FEAT-SHOP-SELL-HUD", "task": "商店出售功能（装备四成/道具三成半，双标签页 UI）、HUD 右侧人物属性面板、道具品质格与悬停提示、背包悬停预览/共鸣进度/重排；Boss 奖励安全落点修复", "type": "standard", "model": "DeepSeek-Flash", "self": true, "status": "ok"}
 {"taskId": "UI-UX-UPGRADE", "task": "UI/UX 视觉升级：统一设计规范 theme/UIKit（石质面板、暗金边框、金饰、按钮、品质格、提示框、进度条、按键帽），主菜单/HUD/背包/升级三选一/商店/地图/暂停/结算/设置/说明/祭坛全部界面重做；修复 PixelFont 缩放居中偏移", "type": "standard", "model": "DeepSeek-Flash", "self": true, "status": "ok"}
 {"taskId": "THREE-RENDERER", "task": "Three.js 世界渲染层：正交相机 2D 像素渲染（分块地形 CanvasTexture 网格、精灵池、像素点云粒子/刀光/闪电、飘字/圆环/预警精灵、动态光照与迷雾覆盖层），WebGL 失败自动回退 Canvas2D；逻辑分辨率渲染 + CSS pixelated 放大", "type": "architecture", "model": "DeepSeek-Flash", "self": true, "status": "ok"}
+{"taskId": "POLISH-HERO-SCENE", "task": "主角 32×32 放大与背包/主菜单适配；手持武器重构（24×24 世界武器 wpnw_*、握柄手部像素、双手副手、朝上画在身后、weaponView 共享摆位）；场景细节（地板/墙面变体、房间地面纹章、蜡烛/碎石/蘑菇/骷髅/藤蔓/铁链、暖色辉光与技能闪光照明、暗角）", "type": "standard", "model": "DeepSeek-Flash", "self": true, "status": "ok"}

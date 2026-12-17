@@ -125,8 +125,9 @@ export class MainMenu implements IScreen {
     for (let i = 0; i < ACTORS.length; i++) {
       const x = ACTOR_X[i];
       const bob = i === 0 ? 0 : Math.round(Math.sin(t * 2 + i) * 1);
-      PixelRenderer.shadow(ctx, x, FLOOR_Y + 20 + bob, 16);
-      sp.drawAnim(ctx, ACTORS[i], this.anims[i], x, FLOOR_Y + 20 + bob, { flipX: i >= 2 });
+      const ay = (i === 0 ? FLOOR_Y + 24 : FLOOR_Y + 20) + bob;
+      PixelRenderer.shadow(ctx, x, ay, i === 0 ? 18 : 14);
+      sp.drawAnim(ctx, ACTORS[i], this.anims[i], x, ay, { flipX: i >= 2 });
     }
 
     // 飘升的火星

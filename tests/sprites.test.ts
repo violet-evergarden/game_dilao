@@ -71,7 +71,7 @@ const PREFIX: Record<string, RegExp> = {
   playerSprites: /^player(_front|_back)?$/,
   enemySprites: /^(slime|skeleton|archer|ghost|guard)$|^ally_/,
   bossSprites: /^boss_/,
-  weaponSprites: /^(wpn|proj)_/,
+  weaponSprites: /^(wpnw?|proj)_/,
   itemSprites: /^item_/,
   equipmentSprites: /^eq_/,
   skillSprites: /^skill_/,
@@ -83,11 +83,12 @@ const IS_PLAYER = /^player(_front|_back)?$/;
 
 /** 固定尺寸的精灵；返回 null 表示只限制范围 */
 function expectedSize(key: string): [number, number] | null {
-  if (IS_PLAYER.test(key)) return [24, 24];
+  if (IS_PLAYER.test(key)) return [32, 32];
   if (/^(slime|skeleton|archer|ghost|guard|ally_skeleton)$/.test(key)) return [16, 16];
   if (key === 'ally_wisp') return [8, 8];
   if (key === 'boss_slime' || key === 'boss_bone') return [32, 32];
   if (key === 'boss_abyss') return [48, 48];
+  if (/^wpnw_/.test(key)) return [24, 24];
   if (/^wpn_/.test(key)) return [16, 16];
   if (/^proj_/.test(key)) return [8, 8];
   if (/^(floor|wall|pillar|pit|door)_/.test(key)) return [16, 16];

@@ -6,10 +6,12 @@
  * 渲染循环内不创建临时对象：实体排序使用复用的数组与稳定的插入排序。
  */
 import type { IEntity, IRenderer, IWorld } from '../core/contracts';
-import { Fog, LOGICAL_H, LOGICAL_W, SWORD_WAVE_MAX_CHARGE, TILE, TileType } from '../core/contracts';
+import { Fog, LOGICAL_H, LOGICAL_W, RoomType, SWORD_WAVE_MAX_CHARGE, TILE, TileType } from '../core/contracts';
 import { PixelRenderer } from './PixelRenderer';
 import { playerSheet, playerViewDir } from './playerView';
 import { ThreeWorld } from './ThreeWorld';
+import { computeWeaponPose, drawHand2D } from './weaponView';
+import { paintRoomMotifs } from './roomDecor';
 
 /** 装饰编号 1..10 对应的精灵 key（编号 20 是火把，单独处理）。 */
 export const DECOR_KEYS: readonly string[] = [
@@ -41,8 +43,6 @@ const DUST_COUNT = 22;
 const CHUNK_TILES = 8;
 const CHUNK_PX = CHUNK_TILES * TILE;
 const MAX_CHUNKS = 64;
-/** 近战攻击时武器扫动的总弧度。 */
-const ATTACK_SWING_ARC = Math.PI * 0.9;
 /** 高速投射物身后的像素拖尾长度（按精灵） */
 const STREAK_LEN: Record<string, number> = {
   proj_arrow: 7,
@@ -64,6 +64,26 @@ const STREAK_COLORS: Record<string, string> = {
   proj_slime: '#8fd65a',
   proj_abyss: '#b07cf0',
 };
+
+/** 环境辉光（屏幕逻辑坐标；Two 层共用：2D 回退画径向渐变，Three 层画加法混合精灵） */
+export interface GlowLight {
+  x: number;
+  y: number;
+  r: number;
+  color: string;
+  alpha: number;
+}
+
+const RGBA_CACHE = new Map<string, [number, number, number]>();
+function hexRgb(hex: string): [number, number, number] {
+  let c = RGBA_CACHE.get(hex);
+  if (!c) {
+    const v = hex.charAt(0) === '#' && hex.length === 7 ? parseInt(hex.slice(1), 16) : 0xffffff;
+    c = [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+    RGBA_CACHE.set(hex, c);
+  }
+  return c;
+}
 
 export class Renderer implements IRenderer {
   readonly canvas: HTMLCanvasElement;
@@ -91,6 +111,8 @@ export class Renderer implements IRenderer {
   private currentWorld: IWorld | null = null;
   /** 当前使用的世界渲染方式（调试 / 测试用） */
   readonly mode: 'webgl' | 'canvas';
+  /** 每帧由光照计算顺带收集的辉光（暖色火把 / 玩家 / 火焰弹 / 爆炸闪光等） */
+  private readonly glows: GlowLight[] = [];
 
   private readonly onResize = (): void => this.resize();
 
@@ -223,7 +245,7 @@ export class Renderer implements IRenderer {
       this.clear('#000000');
       // 在低分辨率画布上算出光照分布，再由 Three.js 作为覆盖层贴图渲染
       this.renderLightCanvas(world, camX, camY);
-      this.three.build(world, alpha, camX, camY, this.lightCanvas);
+      this.three.build(world, alpha, camX, camY, this.lightCanvas, this.glows);
       return;
     }
     this.renderWorld2D(world, alpha, camX, camY);
@@ -241,8 +263,10 @@ export class Renderer implements IRenderer {
     this.drawDoors(world, camX, camY);
     this.drawInteractables(world);
     this.drawPickups(world, alpha);
+    // 武器分两层：朝上时画在人物身后，其余时候画在人物身前（配合手里的握柄位置）
+    this.drawWeapon(world, alpha, false);
     this.drawEntities(world, alpha);
-    this.drawWeapon(world, alpha);
+    this.drawWeapon(world, alpha, true);
     this.drawProjectiles(world, alpha);
 
     ctx.restore();
@@ -250,27 +274,46 @@ export class Renderer implements IRenderer {
     // 所以必须在还原平移之后、以未平移的上下文调用。
     world.fx.render(ctx, camX, camY);
     this.drawFog(world, camX, camY);
-    // 动态光照（玩家与火把周围的局部照明）与漂浮尘埃
-    this.drawLighting(world, camX, camY);
+    // 动态光照（玩家与火把周围的局部照明）+ 暖色辉光 + 漂浮尘埃
+    this.renderLightCanvas(world, camX, camY);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(this.lightCanvas, 0, 0, LOGICAL_W, LOGICAL_H);
+    ctx.imageSmoothingEnabled = false;
+    this.drawGlows2D(ctx);
     this.drawDust(ctx, world.time.elapsed);
   }
 
   /**
-   * 动态光照：把整屏压暗成"地牢夜色"，再用 destination-out 把玩家、火把、传送门周围挖亮。
-   * 光源画在 160×90 的低分辨率画布上再按 4 倍最近邻放大，得到像素风的光照衰减。
-   * Canvas2D 路径直接把它叠到逻辑画布；Three.js 路径把它作为光照层贴图交给 ThreeWorld。
+   * 动态光照：把整屏压暗成"地牢夜色"，再用 destination-out 把玩家、火把、传送门、
+   * 火焰弹与技能闪光周围挖亮；顺便收集一份辉光列表（暖色照明）供两层渲染画加法混合光晕，
+   * 最后叠一圈椭圆形暗角（vignette）增强纵深。光照画在 160×90 的 1/4 分辨率画布上。
    */
   private renderLightCanvas(world: IWorld, camX: number, camY: number): void {
     const lc = this.lightCtx;
+    const glows = this.glows;
+    glows.length = 0;
     if (!lc) return;
+    const t = world.time.elapsed;
+    const room = world.currentRoom;
+    // 房间氛围：Boss 房偏暗红紫、商店房偏暖、其余为地牢冷夜色
+    const amb =
+      room && room.type === RoomType.Boss
+        ? 'rgba(30, 9, 28, 0.55)'
+        : room && room.type === RoomType.Shop
+          ? 'rgba(18, 10, 12, 0.44)'
+          : `rgba(8, 6, 20, ${AMBIENT_DARK})`;
     lc.globalCompositeOperation = 'source-over';
     lc.globalAlpha = 1;
     lc.clearRect(0, 0, LIGHT_W, LIGHT_H);
-    lc.fillStyle = `rgba(8, 6, 20, ${AMBIENT_DARK})`;
+    lc.fillStyle = amb;
     lc.fillRect(0, 0, LIGHT_W, LIGHT_H);
     lc.globalCompositeOperation = 'destination-out';
 
-    const t = world.time.elapsed;
+    const addGlow = (sx: number, sy: number, radius: number, color: string, alpha: number): void => {
+      if (sx + radius < 0 || sy + radius < 0 || sx - radius > LOGICAL_W || sy - radius > LOGICAL_H) return;
+      if (glows.length >= 40) return;
+      glows.push({ x: sx, y: sy, r: radius, color, alpha });
+    };
     const cut = (sx: number, sy: number, radius: number, strength: number): void => {
       // sx/sy 为逻辑画布坐标；光源画布是 1/4 分辨率
       const cx = sx / LIGHT_SCALE;
@@ -291,9 +334,11 @@ export class Renderer implements IRenderer {
     const pSY = p.y - camY;
     let pr = PLAYER_LIGHT_RADIUS + Math.sin(t * 4) * 3;
     if (p.charging) pr += 14;
-    cut(pSX, pSY, pr, 0.96);
+    const pLightY = pSY - 8; // 光源略偏人物上半身
+    cut(pSX, pLightY, pr, 0.96);
+    addGlow(pSX, pLightY, pr * 0.95, p.charging ? '#8ee8d0' : '#ffd9a0', p.charging ? 0.14 : 0.1);
 
-    // 视野内的火把（轻微摇曳）
+    // 视野内的火把（轻微摇曳的暖光 + 辉光）
     const map = world.dungeon.tileMap;
     const tx0 = Math.max(0, Math.floor(camX / TILE));
     const ty0 = Math.max(0, Math.floor(camY / TILE));
@@ -305,29 +350,90 @@ export class Renderer implements IRenderer {
         if (map.get(tx, ty) !== TileType.Wall) continue;
         if (!world.fog.isVisible(tx, ty)) continue;
         const flicker = 1 + Math.sin(t * 11 + tx * 2.3 + ty * 1.7) * 0.08 + Math.sin(t * 23 + tx) * 0.04;
-        cut(tx * TILE + 8 - camX, ty * TILE + 10 - camY, TORCH_LIGHT_RADIUS * flicker, 0.9);
+        const lx = tx * TILE + 8 - camX;
+        const ly = ty * TILE + 10 - camY;
+        cut(lx, ly, TORCH_LIGHT_RADIUS * flicker, 0.9);
+        addGlow(lx, ly - 2, TORCH_LIGHT_RADIUS * 0.85 * flicker, '#f7a83b', 0.22 * flicker);
       }
     }
 
-    // 传送门（紫色微光）
+    // 交互物：传送门（紫色微光）、未使用的神龛（微弱光点）
     for (const it of world.interactables) {
-      if (!('targetFloor' in it)) continue;
       if (!world.fog.isVisibleAt(it.x, it.y)) continue;
-      cut(it.x - camX, it.y - camY, 46 + Math.sin(t * 5) * 4, 0.85);
+      const sx = it.x - camX;
+      const sy = it.y - camY;
+      if ('targetFloor' in it) {
+        cut(sx, sy, 46 + Math.sin(t * 5) * 4, 0.85);
+        addGlow(sx, sy, 48, '#b07cf0', 0.24);
+      } else if ('used' in it && 'kind' in it) {
+        const shrine = it as { used: boolean; kind: string };
+        if (!shrine.used) {
+          const col = shrine.kind === 'altar' ? '#e85aa8' : shrine.kind === 'cup' || shrine.kind === 'forge' ? '#ffd24a' : '#8ee8d0';
+          addGlow(sx, sy - 4, 26 + Math.sin(t * 2.5) * 3, col, 0.16);
+        }
+      }
     }
 
+    // 火焰 / 奥术弹丸自带的照明与辉光
+    for (const proj of world.projectiles) {
+      const sx = proj.x - camX;
+      const sy = proj.y - camY;
+      if (proj.sprite === 'proj_fire') {
+        const rr = 24 + proj.scale * 10 + Math.sin(t * 24 + proj.id) * 3;
+        cut(sx, sy, rr, 0.6);
+        addGlow(sx, sy, rr * 1.15, '#f7a83b', 0.3 + proj.scale * 0.04);
+      } else if (proj.sprite === 'proj_bolt') {
+        cut(sx, sy, 18, 0.4);
+        addGlow(sx, sy, 20, '#8ee8d0', 0.22);
+      } else if (proj.sprite === 'proj_abyss') {
+        cut(sx, sy, 20, 0.45);
+        addGlow(sx, sy, 22, '#b07cf0', 0.22);
+      }
+    }
+
+    // 特效系统的大号扩散圆环（爆炸 / 技能释放）→ 瞬时闪光
+    const fx = world.fx;
+    if (fx.forEachLight) {
+      fx.forEachLight((wx, wy, radius, alpha, color) => {
+        const sx = wx - camX;
+        const sy = wy - camY;
+        cut(sx, sy, radius * 0.9, Math.min(0.75, alpha * 1.2));
+        addGlow(sx, sy, radius * 1.15, color, alpha * 0.9);
+      });
+    }
+
+    // 椭圆暗角：中心透明，越靠近四角越暗
+    lc.globalCompositeOperation = 'source-over';
+    lc.save();
+    lc.translate(LIGHT_W / 2, LIGHT_H / 2);
+    lc.scale(1, LIGHT_H / LIGHT_W);
+    const vg = lc.createRadialGradient(0, 0, LIGHT_W * 0.28, 0, 0, LIGHT_W * 0.66);
+    vg.addColorStop(0, 'rgba(4, 3, 10, 0)');
+    vg.addColorStop(0.62, 'rgba(4, 3, 10, 0.12)');
+    vg.addColorStop(1, 'rgba(4, 3, 10, 0.62)');
+    lc.fillStyle = vg;
+    lc.fillRect(-LIGHT_W, -LIGHT_W * 2, LIGHT_W * 2, LIGHT_W * 4);
+    lc.restore();
     lc.globalCompositeOperation = 'source-over';
   }
 
-  /** Canvas2D 路径：把光照层叠到逻辑画布 */
-  private drawLighting(world: IWorld, camX: number, camY: number): void {
-    const lc = this.lightCtx;
-    if (!lc) return;
-    this.renderLightCanvas(world, camX, camY);
-    const ctx = this.ctx;
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(this.lightCanvas, 0, 0, LOGICAL_W, LOGICAL_H);
-    ctx.imageSmoothingEnabled = false;
+  /** Canvas2D 回退路径：把收集到的辉光画成加法混合的径向渐变光晕 */
+  private drawGlows2D(ctx: CanvasRenderingContext2D): void {
+    const glows = this.glows;
+    if (glows.length === 0) return;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < glows.length; i++) {
+      const gl = glows[i];
+      const [r, g, b] = hexRgb(gl.color);
+      const grad = ctx.createRadialGradient(gl.x, gl.y, 0, gl.x, gl.y, gl.r);
+      grad.addColorStop(0, `rgba(${r},${g},${b},${gl.alpha})`);
+      grad.addColorStop(0.45, `rgba(${r},${g},${b},${gl.alpha * 0.42})`);
+      grad.addColorStop(1, `rgba(${r},${g},${b},0)`);
+      ctx.fillStyle = grad;
+      ctx.fillRect(gl.x - gl.r, gl.y - gl.r, gl.r * 2, gl.r * 2);
+    }
+    ctx.restore();
   }
 
   /** 漂浮在画面上的细小尘埃：低成本的环境动画（纯屏幕空间，确定性轨迹） */
@@ -425,7 +531,7 @@ export class Renderer implements IRenderer {
         if (type === TileType.Void) continue;
 
         const i = map.index(tx, ty);
-        const variant = map.variant[i] & 3;
+        const variant = map.variant[i] % 6;
         const lx = (tx - startX) * TILE;
         const ly = (ty - startY) * TILE;
         const floorKey = `floor_${theme}_${variant}`;
@@ -437,7 +543,12 @@ export class Renderer implements IRenderer {
           case TileType.Wall: {
             const below = map.get(tx, ty + 1);
             const face = below !== TileType.Wall && below !== TileType.Void;
-            this.drawTileSpriteAt(g, sprites, `wall_${theme}_${face ? 'face' : 'top'}`, lx, ly);
+            // 墙面 / 墙顶按哈希挑裂纹、苔藓、缺角变体，打散重复感
+            const wv = (map.variant[i] >> 2) & 3;
+            let wallKey: string;
+            if (face) wallKey = wv === 1 ? `wall_${theme}_face_b` : wv === 2 ? `wall_${theme}_face_c` : `wall_${theme}_face`;
+            else wallKey = wv === 3 ? `wall_${theme}_top_b` : `wall_${theme}_top`;
+            this.drawTileSpriteAt(g, sprites, wallKey, lx, ly);
             break;
           }
           case TileType.Pillar:
@@ -522,6 +633,41 @@ export class Renderer implements IRenderer {
           if (isOpen(down)) g.fillRect(lx + 2, ly + TILE - 1, TILE - 4, 1);
           if (isOpen(left)) g.fillRect(lx, ly + 2, 1, TILE - 4);
           if (isOpen(right)) g.fillRect(lx + TILE - 1, ly + 2, 1, TILE - 4);
+        }
+      }
+    }
+
+    // 特殊房间的地面纹章（Boss 法阵 / 商店地毯 / 宝箱圆徽 / 起点阵纹 / 精英战纹）
+    paintRoomMotifs(g, world, startX * TILE, startY * TILE, CHUNK_PX);
+
+    // 随机环境细节：墙根的蜡烛 / 碎石 / 发光蘑菇 / 骷髅堆，墙面垂挂的藤蔓与铁链
+    // （只借用瓦片哈希，不改动地牢生成逻辑；只在没有其它装饰的格子上出现）
+    for (let ty = startY; ty < startY + CHUNK_TILES && ty < map.height; ty++) {
+      for (let tx = startX; tx < startX + CHUNK_TILES && tx < map.width; tx++) {
+        const type = map.get(tx, ty);
+        const i = map.index(tx, ty);
+        const hsh = map.variant[i];
+        const lx = (tx - startX) * TILE;
+        const ly = (ty - startY) * TILE;
+        if (type === TileType.Floor && map.decor[i] === 0) {
+          const up = map.get(tx, ty - 1);
+          const left = map.get(tx - 1, ty);
+          const right = map.get(tx + 1, ty);
+          if (up === TileType.Wall) {
+            if (hsh % 17 === 0) this.drawCenteredTileSprite(g, sprites, 'decor_candles', lx, ly);
+            else if (hsh % 29 === 0) this.drawCenteredTileSprite(g, sprites, 'decor_skulls', lx, ly);
+          } else if ((left === TileType.Wall || right === TileType.Wall) && hsh % 23 === 0) {
+            this.drawCenteredTileSprite(g, sprites, 'decor_rubble', lx, ly);
+          } else if (hsh % 31 === 0) {
+            this.drawCenteredTileSprite(g, sprites, 'decor_mushrooms', lx, ly);
+          }
+        } else if (type === TileType.Wall) {
+          const below = map.get(tx, ty + 1);
+          const face = below !== TileType.Wall && below !== TileType.Void;
+          if (!face) continue;
+          const wv = (hsh >> 5) & 15;
+          if (wv === 1) this.drawTileSpriteAt(g, sprites, 'decor_vines', lx, ly);
+          else if (wv === 4) this.drawCenteredTileSprite(g, sprites, 'decor_chain', lx, ly);
         }
       }
     }
@@ -613,7 +759,7 @@ export class Renderer implements IRenderer {
     const rx = Math.round(e.px + (e.x - e.px) * alpha);
     const ry = Math.round(e.py + (e.y - e.py) * alpha);
 
-    PixelRenderer.shadow(this.ctx, rx, ry + e.hh, Math.max(6, e.hw * 2 + 2));
+    PixelRenderer.shadow(this.ctx, rx, ry + e.hh, e === world.player ? 18 : Math.max(6, e.hw * 2 + 2));
 
     if (e.render) {
       e.render(this.ctx, world);
@@ -660,41 +806,27 @@ export class Renderer implements IRenderer {
     });
   }
 
-  private drawWeapon(world: IWorld, alpha: number): void {
+  /** 2D 回退路径的手持武器绘制：wpnw_* 24×24 世界武器 + 握柄上的手部像素；分身后 / 身前两遍 */
+  private drawWeapon(world: IWorld, alpha: number, frontPass: boolean): void {
     const player = world.player;
-    const weapon = player.weapon;
-    if (!weapon || !weapon.kind) return;
-
     const rx = Math.round(player.px + (player.x - player.px) * alpha);
     const ry = Math.round(player.py + (player.y - player.py) * alpha);
-    // 朝向：按住攻击或刚攻击完时朝瞄准方向（与实际攻击方向一致）；
-    // 否则跟随人物方向——移动时上/下/左/右都会带动武器转向，站定时朝鼠标瞄准方向。
-    const input = world.input;
-    const holdingAttack = !!(input && input.state && input.state.attack);
-    const aim = holdingAttack || player.attackPose > 0 ? player.aimAngle : player.weaponAngle;
-
-    let rotation = aim;
-    if (player.anim.name === 'attack' && !player.anim.done) {
-      const def = world.sprites.animDef('player', 'attack');
-      if (def && def.frames.length > 0 && def.fps > 0) {
-        const duration = def.frames.length / def.fps;
-        const progress = Math.max(0, Math.min(1, player.anim.t / duration));
-        rotation = aim + (progress - 0.5) * ATTACK_SWING_ARC;
-      }
+    const pose = computeWeaponPose(world, rx, ry);
+    if (!pose) return;
+    if (pose.behind === frontPass) return;
+    const sprites = world.sprites;
+    const ctx = this.ctx;
+    if (pose.swinging && (pose.kind === 'shortsword' || pose.kind === 'longsword')) {
+      const trailColor = pose.kind === 'longsword' ? '#ffe9a0' : '#b9dcff';
+      sprites.draw(ctx, pose.key, pose.gripX, pose.gripY, { rotation: pose.rotation - 0.5, alpha: 0.45, flash: trailColor });
+      sprites.draw(ctx, pose.key, pose.gripX, pose.gripY, { rotation: pose.rotation - 1.0, alpha: 0.22, flash: trailColor });
     }
-
-    const wx = Math.round(rx + Math.cos(aim) * 7);
-    const wy = Math.round(ry + Math.sin(aim) * 7);
-    const key = `wpn_${weapon.kind}`;
-
-    // 近战挥砍时在身后留两道淡色武器残影，形成挥舞拖尾（短剑冰蓝、长剑金）
-    if (player.anim.name === 'attack' && !player.anim.done && (weapon.kind === 'shortsword' || weapon.kind === 'longsword')) {
-      const trailColor = weapon.kind === 'longsword' ? '#ffe9a0' : '#b9dcff';
-      world.sprites.draw(this.ctx, key, wx, wy, { rotation: rotation - 0.42, alpha: 0.42, flash: trailColor });
-      world.sprites.draw(this.ctx, key, wx, wy, { rotation: rotation - 0.84, alpha: 0.2, flash: trailColor });
-    }
-
-    world.sprites.draw(this.ctx, key, wx, wy, { rotation });
+    ctx.globalAlpha = player.alpha;
+    sprites.draw(ctx, pose.key, pose.gripX, pose.gripY, { rotation: pose.rotation });
+    ctx.globalAlpha = 1;
+    // 手（握在握柄上，画在武器之上）
+    drawHand2D(ctx, pose.handX, pose.handY);
+    if (pose.twoHanded) drawHand2D(ctx, pose.offX, pose.offY);
   }
 
   private drawProjectiles(world: IWorld, alpha: number): void {

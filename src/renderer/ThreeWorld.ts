@@ -22,6 +22,8 @@ import type { FxSink } from '../systems/FxSystem';
 import { Palette } from './Palette';
 import { PixelFont } from './PixelFont';
 import { playerSheet, playerViewDir } from './playerView';
+import { computeWeaponPose, HAND_COLORS, HAND_PATTERN } from './weaponView';
+import type { GlowLight } from './Renderer';
 
 const TORCH_DECOR = 20;
 const DUST_COUNT = 22;
@@ -132,6 +134,11 @@ export class ThreeWorld implements FxSink {
   private discTex: THREE.CanvasTexture;
   private ringTex: THREE.CanvasTexture;
   private trapTex: THREE.CanvasTexture[] = [];
+  private handTex: THREE.CanvasTexture;
+  private glowTex: THREE.CanvasTexture;
+  /** 加法混合辉光池（画在光照层之上，z = 320、renderOrder = 12） */
+  private readonly glowPool: PoolSprite[] = [];
+  private glowUsed = 0;
 
   // ---- 分块地形 ----
   private readonly chunkMeshes = new Map<number, { mesh: THREE.Mesh; tex: THREE.CanvasTexture }>();
@@ -245,6 +252,27 @@ export class ThreeWorld implements FxSink {
         }
       }),
     );
+
+    // 握住武器的手（4×4 像素：皮肤 + 深色描边）
+    this.handTex = this.makeCanvasTexture(4, 4, (g) => {
+      for (let r = 0; r < HAND_PATTERN.length; r++) {
+        for (let c = 0; c < HAND_PATTERN[r].length; c++) {
+          const ch = HAND_PATTERN[r][c];
+          if (ch === '.') continue;
+          g.fillStyle = HAND_COLORS[ch];
+          g.fillRect(c, r, 1, 1);
+        }
+      }
+    });
+    // 辉光贴图：中心白、向外衰减的柔和光晕（加法混合后成为暖色 / 魔法光）
+    this.glowTex = this.makeCanvasTexture(64, 64, (g) => {
+      const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+      grad.addColorStop(0, 'rgba(255,255,255,1)');
+      grad.addColorStop(0.4, 'rgba(255,255,255,0.5)');
+      grad.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = grad;
+      g.fillRect(0, 0, 64, 64);
+    });
 
     // 光照覆盖层（160×90 CanvasTexture 每帧更新）
     this.lightTex = new THREE.CanvasTexture(document.createElement('canvas'));
@@ -424,6 +452,39 @@ export class ThreeWorld implements FxSink {
     return ps;
   }
 
+  private acquireGlow(): PoolSprite {
+    let ps = this.glowPool[this.glowUsed];
+    if (!ps) {
+      const mat = new THREE.SpriteMaterial({
+        map: this.glowTex,
+        transparent: true,
+        depthTest: false,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        color: 0xffffff,
+        opacity: 1,
+      });
+      const sprite = new THREE.Sprite(mat);
+      sprite.frustumCulled = false;
+      sprite.renderOrder = 12; // 画在光照覆盖层（renderOrder 10）之上
+      ps = { sprite, mat, lastMap: this.glowTex };
+      this.glowPool.push(ps);
+      this.scene.add(sprite);
+    }
+    this.glowUsed++;
+    ps.sprite.visible = true;
+    return ps;
+  }
+
+  /** 画一个屏幕逻辑坐标的辉光（由 Renderer 的光照计算收集） */
+  private drawGlowSprite(x: number, y: number, r: number, color: string, alpha: number): void {
+    const ps = this.acquireGlow();
+    ps.mat.color.set(color);
+    ps.mat.opacity = alpha;
+    ps.sprite.scale.set(r * 2, r * 2, 1);
+    ps.sprite.position.set(this.camX + x, LOGICAL_H - this.camY - y, 320);
+  }
+
   private bindMap(ps: PoolSprite, tex: THREE.Texture): void {
     if (ps.lastMap === tex) return;
     ps.lastMap = tex;
@@ -577,12 +638,13 @@ export class ThreeWorld implements FxSink {
   private sprites: ISpriteManager | null = null;
 
   /** 准备一帧世界画面（由 Renderer 在 UI 绘制之前调用） */
-  build(world: IWorld, alpha: number, camX: number, camY: number, lightCanvas: HTMLCanvasElement | null): void {
+  build(world: IWorld, alpha: number, camX: number, camY: number, lightCanvas: HTMLCanvasElement | null, glows?: readonly GlowLight[]): void {
     this.currentWorld = world;
     this.camX = camX;
     this.camY = camY;
     this.sprites = world.sprites;
     this.used = 0;
+    this.glowUsed = 0;
     this.worldDots.reset();
     this.worldBig.reset();
     this.fxDots.reset();
@@ -625,6 +687,15 @@ export class ThreeWorld implements FxSink {
       this.lightTex.needsUpdate = true;
     }
     this.updateDust(world.time.elapsed);
+
+    // 暖色 / 魔法辉光（画在光照层之上）
+    if (glows) {
+      for (let i = 0; i < glows.length; i++) {
+        const gl = glows[i];
+        this.drawGlowSprite(gl.x, gl.y, gl.r, gl.color, gl.alpha);
+      }
+    }
+    for (let i = this.glowUsed; i < this.glowPool.length; i++) this.glowPool[i].sprite.visible = false;
 
     // 池中本帧未用到的精灵隐藏
     for (let i = this.used; i < this.pool.length; i++) this.pool[i].sprite.visible = false;
@@ -828,8 +899,8 @@ export class ThreeWorld implements FxSink {
     const ry = Math.round(e.py + (e.y - e.py) * alpha);
     const z = 20 + ry * 0.01;
 
-    // 脚下阴影
-    const sw = Math.max(6, e.hw * 2 + 2);
+    // 脚下阴影（主角体型更大，影子也更宽）
+    const sw = e === world.player ? 18 : Math.max(6, e.hw * 2 + 2);
     const ry2 = Math.max(2, Math.round(sw / 5));
     this.drawCanvasSprite(this.discTex, rx, LOGICAL_H - (ry + e.hh), sw, ry2 * 2 + 1, { z: z - 0.02, alpha: 0.35, color: '#000000' });
 
@@ -884,32 +955,22 @@ export class ThreeWorld implements FxSink {
 
   private drawWeapon(world: IWorld, alpha: number): void {
     const player = world.player;
-    const weapon = player.weapon;
-    if (!weapon || !weapon.kind) return;
     const rx = Math.round(player.px + (player.x - player.px) * alpha);
     const ry = Math.round(player.py + (player.y - player.py) * alpha);
-    const input = world.input;
-    const holdingAttack = !!(input && input.state && input.state.attack);
-    const aim = holdingAttack || player.attackPose > 0 ? player.aimAngle : player.weaponAngle;
-    let rotation = aim;
-    if (player.anim.name === 'attack' && !player.anim.done) {
-      const def = world.sprites.animDef(player.sprite, 'attack');
-      if (def && def.frames.length > 0 && def.fps > 0) {
-        const duration = def.frames.length / def.fps;
-        const progress = Math.max(0, Math.min(1, player.anim.t / duration));
-        rotation = aim + (progress - 0.5) * Math.PI * 0.9;
-      }
+    const pose = computeWeaponPose(world, rx, ry);
+    if (!pose) return;
+    const baseZ = 20 + ry * 0.01;
+    // 朝上时画在人物身后（不再糊在脸上），其余时候在人物身前
+    const z = pose.behind ? baseZ - 0.25 : baseZ + 0.5;
+    if (pose.swinging && (pose.kind === 'shortsword' || pose.kind === 'longsword')) {
+      const trailColor = pose.kind === 'longsword' ? '#ffe9a0' : '#b9dcff';
+      this.drawSprite(pose.key, pose.gripX, pose.gripY, { rotation: pose.rotation - 0.5, alpha: 0.45, flash: trailColor, z: z - 0.01 });
+      this.drawSprite(pose.key, pose.gripX, pose.gripY, { rotation: pose.rotation - 1.0, alpha: 0.22, flash: trailColor, z: z - 0.02 });
     }
-    const wx = Math.round(rx + Math.cos(aim) * 7);
-    const wy = Math.round(ry + Math.sin(aim) * 7);
-    const key = `wpn_${weapon.kind}`;
-    const z = 20 + ry * 0.01 + 0.5;
-    if (player.anim.name === 'attack' && !player.anim.done && (weapon.kind === 'shortsword' || weapon.kind === 'longsword')) {
-      const trailColor = weapon.kind === 'longsword' ? '#ffe9a0' : '#b9dcff';
-      this.drawSprite(key, wx, wy, { rotation: rotation - 0.42, alpha: 0.42, flash: trailColor, z: z - 0.01 });
-      this.drawSprite(key, wx, wy, { rotation: rotation - 0.84, alpha: 0.2, flash: trailColor, z: z - 0.02 });
-    }
-    this.drawSprite(key, wx, wy, { rotation, z });
+    this.drawSprite(pose.key, pose.gripX, pose.gripY, { rotation: pose.rotation, alpha: player.alpha, z });
+    // 握在握柄上的手（4×4 手套/皮肤像素，画在武器之上）
+    this.drawCanvasSprite(this.handTex, pose.handX, LOGICAL_H - pose.handY, 4, 4, { z: z + 0.03, alpha: player.alpha });
+    if (pose.twoHanded) this.drawCanvasSprite(this.handTex, pose.offX, LOGICAL_H - pose.offY, 4, 4, { z: z + 0.03, alpha: player.alpha });
   }
 
   private drawProjectiles(world: IWorld, alpha: number): void {

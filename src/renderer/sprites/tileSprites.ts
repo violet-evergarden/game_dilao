@@ -132,7 +132,47 @@ const FLOOR_3 = [
   'BBBBBBBBBBBBBBBB',
 ];
 
-const FLOORS = [FLOOR_0, FLOOR_1, FLOOR_2, FLOOR_3];
+/** 大石板：每格只露出 1/4 块大石板与一道错缝 */
+const FLOOR_4 = [
+  'BBBBBBBBBBBBBBBB',
+  'BBBBBBBBBBBBBBBB',
+  'BBBBCBBBBBBBBBBB',
+  'BBBBBBBBBBBBBBBB',
+  'BBBBBBBBBBBBBBBB',
+  'BBBBBBBBBBBBBBBB',
+  'BBBBBBBBBBBBBBBB',
+  'AAAAAAAABAAAAAAA',
+  'BBBBBBBBABBBBBBB',
+  'BBBBBBBBABBBBBBB',
+  'BBBBBBBBABBBBBBB',
+  'BBBBBBBBABBBBBBB',
+  'BBBBBBBBABBBBCCB',
+  'BBBBBBBBABBBBBBB',
+  'BBBBBBBBBBBBBBBB',
+  'BBBBBBBBBBBBBBBB',
+];
+
+/** 磨损的旧地砖：细裂纹与小缺口 */
+const FLOOR_5 = [
+  'BBBBBBBBBBBBBBBB',
+  'BBBBCBBBBBBBBBBB',
+  'BBBCABBBBBBCBBBB',
+  'BBCABBBBBBCABBBB',
+  'BCABBBBBBBCABBBB',
+  'BBBBBBBBBBBCABBB',
+  'BBBBBBBBBBBBCBBB',
+  'BBBBBBBBCBBBBBBB',
+  'BBBBBBBCABBBBBBB',
+  'BBBBBBCABBBBBBBB',
+  'BBBBBCABBBBBBBBB',
+  'BBBBBBBBBBBCBBBB',
+  'BBBBBBBBBBBCABBB',
+  'BBBBBBBBBBBCABBB',
+  'BBBBBBBBBBBBCBBB',
+  'BBBBBBBBBBBBBBBB',
+];
+
+const FLOORS = [FLOOR_0, FLOOR_1, FLOOR_2, FLOOR_3, FLOOR_4, FLOOR_5];
 
 /* ---------------------------------------------------------------- 墙体 */
 
@@ -308,6 +348,71 @@ const makeBars = (t: Theme, beam: boolean): string[] => {
   return rows;
 };
 
+/* ---------------------------------------------------------------- 墙面 / 墙顶变体（裂纹、苔藓、缺角） */
+
+/** 裂纹墙面：在基础砖纹上刻一条自上而下的裂缝，并在右上方崩掉一块砖角 */
+const makeCrackedFace = (t: Theme): string[] => {
+  const rows = paint(WALL_FACE, WALL_FACE_MAP[t]).map((r) => r.split(''));
+  const crack = t === 3 ? '0' : '1';
+  const path: [number, number][] = [
+    [4, 0], [4, 1], [5, 2], [5, 3], [6, 4], [6, 5], [7, 6], [6, 7], [6, 8], [5, 9], [5, 10], [4, 11], [4, 12],
+  ];
+  for (const [x, y] of path) rows[y][x] = crack;
+  const path2: [number, number][] = [
+    [11, 5], [12, 6], [12, 7], [11, 8], [10, 9], [10, 10], [11, 11],
+  ];
+  for (const [x, y] of path2) rows[y][x] = crack;
+  // 崩角：右上角缺一小块
+  const chip = t === 3 ? '1' : 'a';
+  rows[1][13] = chip;
+  rows[1][14] = chip;
+  rows[2][14] = chip;
+  rows[3][15] = chip;
+  return rows.map((r) => r.join(''));
+};
+
+/** 苔藓 / 晶簇墙面：砖缝里垂挂几簇苔藓（第三层为发光晶簇） */
+const makeMossyFace = (t: Theme): string[] => {
+  const rows = paint(WALL_FACE, WALL_FACE_MAP[t]).map((r) => r.split(''));
+  const moss = t === 3 ? ['Z', 'z', 'Y'] : ['Q', 'q', 'r'];
+  const seeds: [number, number][] = [
+    [2, 1], [8, 2], [12, 1], [4, 9],
+  ];
+  for (const [sx, sy] of seeds) {
+    const len = 2 + ((sx * 3 + sy) % 4);
+    for (let k = 0; k < len; k++) {
+      const x = (sx + (k % 2)) % 16;
+      const y = sy + k;
+      if (y >= 16) break;
+      rows[y][x] = moss[k % 3];
+      if (k === 0 && x + 1 < 16) rows[y][x + 1] = moss[1];
+    }
+  }
+  return rows.map((r) => r.join(''));
+};
+
+/** 墙顶变体：多几道裂缝与缺口 */
+const makeChippedTop = (t: Theme): string[] => {
+  const rows = paint(WALL_TOP, DARK[t]).map((r) => r.split(''));
+  const crack = t === 3 ? '0' : '1';
+  const path: [number, number][] = [
+    [3, 4], [4, 5], [4, 6], [5, 7], [6, 8], [5, 9], [5, 10],
+  ];
+  for (const [x, y] of path) rows[y][x] = crack;
+  const path2: [number, number][] = [
+    [12, 7], [11, 8], [11, 9], [12, 10], [13, 11],
+  ];
+  for (const [x, y] of path2) rows[y][x] = crack;
+  // 缺角：补上比墙面更暗的缺口色
+  const chip = t === 3 ? '1' : 'b';
+  rows[2][9] = chip;
+  rows[2][10] = chip;
+  rows[3][10] = chip;
+  rows[11][5] = chip;
+  rows[12][5] = chip;
+  return rows.map((r) => r.join(''));
+};
+
 /* ---------------------------------------------------------------- 导出 */
 
 const build = (): SpriteDef[] => {
@@ -319,7 +424,10 @@ const build = (): SpriteDef[] => {
       out.push(def(`floor_${t}_${v}`, paint(FLOORS[v], FLOOR[t])));
     }
     out.push(def(`wall_${t}_top`, paint(WALL_TOP, DARK[t])));
+    out.push(def(`wall_${t}_top_b`, makeChippedTop(t)));
     out.push(def(`wall_${t}_face`, paint(WALL_FACE, WALL_FACE_MAP[t])));
+    out.push(def(`wall_${t}_face_b`, makeCrackedFace(t)));
+    out.push(def(`wall_${t}_face_c`, makeMossyFace(t)));
     out.push(def(`pillar_${t}`, makePillar(t)));
     out.push(def(`pit_${t}`, makePit(t)));
 

@@ -244,6 +244,16 @@ export class FxSystem implements IFxSystem {
     this.tColor[idx] = color;
   }
 
+  /** 供光照层使用：扩散圆环（爆炸 / 技能闪光）按剩余寿命衰减成瞬时点光源 */
+  forEachLight(cb: (x: number, y: number, radius: number, alpha: number, color: string) => void): void {
+    for (let i = 0; i < this.rCount; i++) {
+      if (this.rRadius[i] < 10) continue;
+      const fade = this.rLife[i] / this.rMax[i]; // 1 → 0
+      if (fade <= 0) continue;
+      cb(this.rX[i], this.rY[i], this.rRadius[i] * (1.5 + (1 - fade) * 0.8), 0.55 * fade, this.rColor[i]);
+    }
+  }
+
   ring(x: number, y: number, radius: number, color: string, duration: number): void {
     if (this.rCount >= MAX_RINGS) return;
     const i = this.rCount++;

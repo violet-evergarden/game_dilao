@@ -18,6 +18,17 @@ export const waitReady = async (page) => {
 export const info = (page) =>
   page.eval(`(() => { const g = window.__abyss, w = g.world, p = w.player, r = w.currentRoom; const b = w.enemies.find((e) => e.boss); return { state: w.state, overlay: g.overlay, seed: w.seed, floor: w.floor, room: r ? r.id + ':' + r.type + (r.cleared ? ':cleared' : ':locked') : null, hp: p.hp + '/' + p.stats.maxHp, lv: p.level, xp: p.xp + '/' + p.xpToNext, gold: p.gold, kills: w.stats.kills, weapons: p.weapons.map((x) => (x ? x.name : '-')).join('/'), items: w.items.items.map((i) => i.id + 'x' + i.count).join(','), bag: w.items.bag.length, interact: w.interactables.map((i) => i.prompt).join(' | '), saved: !!localStorage.getItem('abyss-dungeon:save'), boss: b ? { name: b.bossDef.name, hp: Math.round(b.hp) + '/' + b.maxHp, phase: b.phase } : null, defeated: w.bossDefeated, x: Math.round(p.x), y: Math.round(p.y) }; })()`);
 
+/** 轮询 state 直到条件满足或超时（无头软件渲染帧率波动时，替代固定等待；断言仍由调用方执行） */
+export const waitFor = async (page, pred, timeoutMs = 3000, stepMs = 80) => {
+  const end = Date.now() + timeoutMs;
+  let v = await info(page);
+  while (!pred(v) && Date.now() < end) {
+    await page.wait(stepMs);
+    v = await info(page);
+  }
+  return v;
+};
+
 /** 进入指定类型的房间，并让玩家自动瞄准、追击最近的敌人（机器人只在当前层有效，重开新局后要 stopBot） */
 export const enterRoom = (page, type, boost = {}) =>
   page.eval(`(() => {

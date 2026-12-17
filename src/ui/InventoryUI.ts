@@ -98,16 +98,17 @@ export class InventoryUI implements IScreen {
 
     // ---- 左列：暗黑 2 式纸娃娃装备栏 ----
     text(ctx, '装备', X + 12, Y + 34, { color: THEME.accent });
-    PixelRenderer.shadow(ctx, X + 82, Y + 122, 30);
+    // 角色预览：32×32 精灵 2 倍显示（64px 高），脚底落在 Y+127
+    PixelRenderer.shadow(ctx, X + 82, Y + 127, 36);
     const view = playerSheet(p.viewDir ?? 'down');
-    sp.drawAnim(ctx, view.sheet, p.anim, X + 82, Y + 122, { flipX: view.flipX, scale: 2 });
+    sp.drawAnim(ctx, view.sheet, p.anim, X + 82, Y + 127, { flipX: view.flipX, scale: 2 });
 
     const SLOT_POS: Record<EquipSlot, [number, number, string]> = {
-      accessory0: [X + 16, Y + 48, 'ui_star'],
-      accessory1: [X + 126, Y + 48, 'ui_star'],
-      weapon0: [X + 4, Y + 82, 'ui_sword'],
-      weapon1: [X + 138, Y + 82, 'ui_sword'],
-      armor: [X + 71, Y + 128, 'ui_def'],
+      accessory0: [X + 16, Y + 44, 'ui_star'],
+      accessory1: [X + 126, Y + 44, 'ui_star'],
+      weapon0: [X + 4, Y + 80, 'ui_sword'],
+      weapon1: [X + 138, Y + 80, 'ui_sword'],
+      armor: [X + 28, Y + 114, 'ui_def'],
     };
     for (const slot of SLOTS) {
       const [sx, sy, hint] = SLOT_POS[slot];
@@ -134,11 +135,11 @@ export class InventoryUI implements IScreen {
       }
     }
     // 槽位小标签（当前生效的武器槽用高亮色标出）
-    text(ctx, '饰品', X + 22, Y + 66, { color: THEME.textMuted });
-    text(ctx, '饰品', X + 124, Y + 66, { color: THEME.textMuted });
-    text(ctx, '主武', X + 4, Y + 100, { color: p.activeWeapon === 0 ? THEME.accent : THEME.textMuted });
-    text(ctx, '副武', X + 138, Y + 100, { color: p.activeWeapon === 1 ? THEME.accent : THEME.textMuted });
-    text(ctx, '护甲', X + 76, Y + 146, { color: THEME.textMuted });
+    text(ctx, '饰品', X + 22, Y + 61, { color: THEME.textMuted });
+    text(ctx, '饰品', X + 132, Y + 61, { color: THEME.textMuted });
+    text(ctx, '主武', X + 4, Y + 98, { color: p.activeWeapon === 0 ? THEME.accent : THEME.textMuted });
+    text(ctx, '副武', X + 138, Y + 98, { color: p.activeWeapon === 1 ? THEME.accent : THEME.textMuted });
+    text(ctx, '护甲', X + 22, Y + 131, { color: THEME.textMuted });
 
     // 背包格（4 × 2）
     text(ctx, `背包 ${bagCount}/${w.items.bagCapacity}`, X + 12, Y + 160, { color: THEME.accent });

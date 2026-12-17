@@ -236,6 +236,151 @@ const PROJ_WAVE = [
   '..000...',
 ];
 
+// ---------------------------------------------------------------------------
+// 世界层手持武器（24×24，锚点在握柄处，指向 +x —— 比 16×16 的 UI 图标更大更细，
+// 配合 32×32 的主角与「手」像素使用，解决武器拿在手里像一根细棍的问题）
+// ---------------------------------------------------------------------------
+
+/** 短剑：剑身 4px 宽，亮刃 + 中脊 + 暗刃，金护手、棕握柄 */
+function worldShortsword(): SpriteDef {
+  const g = new PixelGrid(24, 24);
+  // 剑身
+  g.hline(7, 20, 10, '7');
+  g.hline(7, 22, 11, '6');
+  g.hline(7, 22, 12, '6');
+  g.hline(7, 20, 13, 'f');
+  g.set(21, 10, '7');
+  g.set(21, 13, 'f');
+  g.set(22, 11, 'X');
+  g.set(23, 12, 'X');
+  g.set(22, 12, '7');
+  // 护手
+  g.vline(6, 7, 16, 'F');
+  g.set(6, 7, 'J');
+  g.set(6, 16, 'E');
+  g.set(5, 8, 'F');
+  g.set(5, 15, 'E');
+  // 握柄与柄头
+  g.hline(1, 4, 11, 'p');
+  g.hline(1, 4, 12, 'o');
+  g.set(1, 10, 'O');
+  g.set(1, 13, 'O');
+  g.set(3, 12, 'p');
+  g.set(0, 11, 'F');
+  g.set(0, 12, 'E');
+  return fromGrid('wpnw_shortsword', g, 4, 12);
+}
+
+/** 长剑：更长的剑身与更大的金护手 */
+function worldLongsword(): SpriteDef {
+  const g = new PixelGrid(24, 24);
+  g.hline(7, 21, 9, '7');
+  g.hline(7, 23, 10, '6');
+  g.hline(7, 23, 11, '6');
+  g.hline(7, 23, 12, 'f');
+  g.hline(7, 21, 13, 'f');
+  g.set(22, 9, '7');
+  g.set(22, 13, 'f');
+  g.set(23, 11, 'X');
+  g.set(23, 12, 'X');
+  g.set(21, 11, '7');
+  // 大护手
+  g.vline(6, 5, 18, 'F');
+  g.set(6, 5, 'J');
+  g.set(6, 18, 'E');
+  g.vline(5, 6, 17, 'E');
+  g.set(5, 6, 'F');
+  g.set(5, 17, 'o');
+  g.hline(4, 5, 11, 'F');
+  // 长握柄与柄头
+  g.hline(1, 4, 11, 'p');
+  g.hline(1, 4, 12, 'o');
+  g.set(1, 10, 'O');
+  g.set(1, 13, 'O');
+  g.set(3, 12, 'p');
+  g.set(0, 10, 'F');
+  g.set(0, 11, 'J');
+  g.set(0, 12, 'E');
+  g.set(0, 13, 'E');
+  return fromGrid('wpnw_longsword', g, 4, 12);
+}
+
+/** 木弓：弓背朝右凸，弦在左侧，握点在弓背中部 (16,12) */
+function worldBow(): SpriteDef {
+  const g = new PixelGrid(24, 24);
+  // 弓弦
+  for (let y = 2; y <= 21; y++) g.set(6, y, y % 2 === 0 ? '6' : '5');
+  // 弓身：由两端的弓梢向中部弯出
+  for (let y = 0; y < 24; y++) {
+    const t = (y - 11.5) / 11.5;
+    const x = Math.round(16 - t * t * 10);
+    g.set(x, y, 'P');
+    g.set(x - 1, y, 'p');
+    g.set(x + 1, y, 'O');
+  }
+  // 两端弓梢
+  g.set(5, 1, 'P');
+  g.set(5, 22, 'P');
+  g.set(6, 1, 'p');
+  g.set(6, 22, 'p');
+  g.set(5, 2, 'p');
+  g.set(5, 21, 'p');
+  // 握把缠皮
+  g.rect(14, 10, 3, 4, 'O');
+  g.set(15, 10, 'p');
+  g.set(15, 11, 'p');
+  g.set(15, 12, 'p');
+  return fromGrid('wpnw_bow', g, 15, 12);
+}
+
+/** 青宝珠法杖：木杆 + 右端青宝珠与金属托 */
+function worldStaff(): SpriteDef {
+  const g = new PixelGrid(24, 24);
+  g.rect(1, 11, 14, 3, 'O');
+  g.hline(1, 14, 11, 'p');
+  g.hline(1, 14, 13, 'o');
+  g.rect(3, 11, 1, 3, 'E');
+  g.rect(4, 11, 1, 3, 'F');
+  // 宝珠托
+  g.rect(15, 10, 2, 4, 'F');
+  g.set(15, 10, 'J');
+  g.set(15, 13, 'E');
+  // 宝珠
+  g.ellipse(19.5, 12, 3.4, 4, 'u');
+  g.ellipse(19.5, 12, 2.4, 2.8, 'U');
+  g.ellipse(18.6, 10.8, 1.1, 1.2, 'X');
+  g.set(21, 14, 'x');
+  g.set(17, 14, 'x');
+  g.set(22, 11, 'u');
+  g.set(16, 9, 'u');
+  return fromGrid('wpnw_staff', g, 4, 12);
+}
+
+/** 火焰法杖：木杆 + 右端燃烧的火焰与火星 */
+function worldFire(): SpriteDef {
+  const g = new PixelGrid(24, 24);
+  g.rect(1, 11, 13, 3, 'O');
+  g.hline(1, 13, 11, 'p');
+  g.hline(1, 13, 13, 'o');
+  g.rect(3, 11, 1, 3, 'F');
+  g.rect(14, 10, 2, 4, 'E');
+  // 火焰主体
+  g.ellipse(19, 12.5, 3.6, 4.6, 'I');
+  g.ellipse(19, 13, 2.4, 3.2, 'j');
+  g.ellipse(19, 13.5, 1.3, 1.8, 'l');
+  // 火舌与火星
+  g.set(18, 7, 'i');
+  g.set(19, 6, 'I');
+  g.set(20, 7, 'i');
+  g.set(17, 8, 'j');
+  g.set(21, 9, 'I');
+  g.set(15, 6, 'j');
+  g.set(22, 5, 'i');
+  g.set(21, 16, 'K');
+  g.set(18, 17, 'j');
+  return fromGrid('wpnw_fire', g, 4, 12);
+}
+
 export const WEAPON_SPRITES: SpriteDef[] = [
   { key: 'proj_wave', rows: PROJ_WAVE },
   shortsword(),
@@ -243,6 +388,11 @@ export const WEAPON_SPRITES: SpriteDef[] = [
   BOW,
   staff(),
   fireStaff(),
+  worldShortsword(),
+  worldLongsword(),
+  worldBow(),
+  worldStaff(),
+  worldFire(),
   arrowProj(),
   boltProj(),
   fireProj(),

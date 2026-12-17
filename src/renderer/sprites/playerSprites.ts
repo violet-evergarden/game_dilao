@@ -1,5 +1,5 @@
 /**
- * 玩家：戴青绿兜帽、红围巾、皮甲的冒险者（24×24 高清像素，三向精灵表）。
+ * 玩家：戴青绿兜帽、红围巾、皮甲的冒险者（32×32 高清像素，三向精灵表，体型比旧版放大 4/3）。
  *
  * - `player`        侧面朝右（向左移动时 flipX）
  * - `player_front`  正面朝下（向下移动 / 朝下瞄准攻击）
@@ -7,81 +7,164 @@
  *
  * 每张表 17 帧：0–1 idle（呼吸），2–7 walk（6 帧完整步态：触地 → 过渡 → 抬腿通过），
  * 8–10 attack（蓄力 → 出手 → 收招），11 hurt，12–15 death，16 dodge。
- * 全部用 PixelGrid 以代码绘制后统一描一圈深色边（0），保证轮廓完整、帧间稳定。
+ *
+ * 画法：沿用 24×24 设计稿的坐标（下文所有数字都是 24 空间），经 `Pen` 以 4/3 倍率
+ * 画进 32×32 的 PixelGrid —— 椭圆/矩形等图元按新分辨率重新光栅化，细节随之变多；
+ * 腿部单独按像素空间绘制，保证放大后仍是结实的 4px 宽腿和 3 行靴子。
+ * 全部画完后统一描一圈深色边（0），保证轮廓完整、帧间稳定。
  */
 import type { AnimSet, SpriteDef, SpriteSheetDef } from '../../core/contracts';
 import { PixelGrid } from '../PixelGrid';
 
-const ANCHOR_X = 12;
-const ANCHOR_Y = 23;
+const SIZE = 32;
+const K = SIZE / 24;
+const ANCHOR_X = 16;
+const ANCHOR_Y = 31;
 
 type ArmPose = 'rest' | 'wind' | 'strike' | 'recover';
 
-function grid(): PixelGrid {
-  return new PixelGrid(24, 24);
+/** 24 空间 → 32 空间的画笔：位置/尺寸乘 K 后取整，线条可选加粗 */
+class Pen {
+  readonly g: PixelGrid;
+
+  constructor() {
+    this.g = new PixelGrid(SIZE, SIZE);
+  }
+
+  private s(v: number): number {
+    return Math.round(v * K);
+  }
+
+  set(x: number, y: number, c: string): void {
+    this.g.set(this.s(x), this.s(y), c);
+  }
+
+  hline(x0: number, x1: number, y: number, c: string): void {
+    const a = this.s(Math.min(x0, x1));
+    const b = this.s(Math.max(x0, x1));
+    const yy = this.s(y);
+    for (let x = a; x <= b; x++) this.g.set(x, yy, c);
+  }
+
+  vline(x: number, y0: number, y1: number, c: string): void {
+    const xx = this.s(x);
+    const a = this.s(Math.min(y0, y1));
+    const b = this.s(Math.max(y0, y1));
+    for (let y = a; y <= b; y++) this.g.set(xx, y, c);
+  }
+
+  rect(x: number, y: number, w: number, h: number, c: string): void {
+    const x0 = this.s(x);
+    const y0 = this.s(y);
+    const x1 = Math.max(x0, this.s(x + w) - 1);
+    const y1 = Math.max(y0, this.s(y + h) - 1);
+    for (let yy = y0; yy <= y1; yy++) {
+      for (let xx = x0; xx <= x1; xx++) this.g.set(xx, yy, c);
+    }
+  }
+
+  ellipse(cx: number, cy: number, rx: number, ry: number, c: string, fill = true): void {
+    this.g.ellipse(cx * K, cy * K, rx * K, ry * K, c, fill);
+  }
+
+  /** 缩放空间 1px 直线；w ≥ 2 时沿主轴垂直方向加粗（用于手臂等需要更结实的部位） */
+  line(x0: number, y0: number, x1: number, y1: number, c: string, w = 1): void {
+    const ax = this.s(x0);
+    const ay = this.s(y0);
+    const bx = this.s(x1);
+    const by = this.s(y1);
+    const horizontal = Math.abs(bx - ax) >= Math.abs(by - ay);
+    for (let k = 0; k < w; k++) {
+      if (horizontal) this.g.line(ax, ay + k, bx, by + k, c);
+      else this.g.line(ax + k, ay, bx + k, by, c);
+    }
+  }
 }
 
-function finish(g: PixelGrid): string[] {
-  return g.outline('0').rows();
+function finish(p: Pen): string[] {
+  return p.g.outline('0').rows();
 }
 
 // ============================================================
-// 腿部
+// 腿部（直接在 32 像素空间绘制：腿宽 4px，靴子底部 3 行，脚尖朝右 / 朝外）
 // ============================================================
 
-/** 侧面的一条腿：3 像素宽，从 top 到 bottom（脚底），toe = 是否向右伸出脚尖 */
+/** 侧面的一条腿：从 top 到 bottom（24 空间坐标），dark = 远侧腿（更暗），lightBoot = 近侧亮靴 */
 function legSide(g: PixelGrid, x: number, top: number, bottom: number, dark: boolean, lightBoot: boolean): void {
-  if (bottom < top) return;
-  const bootTop = Math.max(top, bottom - 1);
-  for (let y = top; y < bootTop; y++) {
-    g.set(x, y, dark ? 'o' : 'O');
-    g.set(x + 1, y, dark ? 'o' : 'O');
-    g.set(x + 2, y, dark ? 'o' : 'p');
+  const x0 = Math.round(x * K);
+  const x1 = Math.round((x + 3) * K) - 1;
+  const y0 = Math.round(top * K);
+  const y1 = Math.round(bottom * K);
+  if (y1 < y0) return;
+  const bootTop = Math.max(y0, y1 - 2);
+  // 裤腿
+  for (let yy = y0; yy < bootTop; yy++) {
+    for (let xx = x0; xx <= x1; xx++) g.set(xx, yy, dark ? 'o' : 'O');
+    if (!dark) g.set(x1, yy, 'p');
   }
-  for (let y = bootTop; y <= bottom; y++) {
-    for (let xx = x; xx <= x + 2; xx++) g.set(xx, y, 'O');
-    g.set(x + 1, y, lightBoot ? 'p' : 'O');
+  // 靴子
+  for (let yy = bootTop; yy <= y1; yy++) {
+    for (let xx = x0; xx <= x1; xx++) g.set(xx, yy, 'O');
+    g.set(x0 + 1, yy, lightBoot ? 'P' : 'p');
   }
-  // 脚尖朝右
-  g.set(x + 3, bottom, lightBoot ? 'p' : 'O');
-  if (bottom - 1 >= bootTop) g.set(x + 3, bottom - 1, 'O');
-  // 靴底
-  g.hline(x, x + 3, bottom, 'o');
+  // 脚尖朝右（伸出 2px）
+  for (let yy = bootTop; yy <= y1; yy++) g.set(x1 + 1, yy, lightBoot ? 'p' : 'O');
+  g.set(x1 + 2, y1, lightBoot ? 'p' : 'O');
+  g.set(x1 + 2, y1 - 1, 'O');
+  // 靴底暗线
+  for (let xx = x0; xx <= x1 + 2; xx++) {
+    if (g.get(xx, y1) !== '.') g.set(xx, y1, dark ? 'o' : 'p');
+  }
+  g.set(x0 + 1, y1, 'o');
 }
 
-/** 正面 / 背面的一条腿：3 像素宽，lift 越高脚抬得越高（腿变短） */
+/** 正面 / 背面的一条腿：lift 越高脚抬得越高（bottom 越小） */
 function legFront(g: PixelGrid, x: number, top: number, bottom: number, back: boolean): void {
-  if (bottom < top) return;
-  const bootTop = Math.max(top, bottom - 1);
-  for (let y = top; y < bootTop; y++) {
-    g.set(x, y, back ? 'o' : 'O');
-    g.set(x + 1, y, back ? 'O' : 'O');
-    g.set(x + 2, y, back ? 'o' : 'O');
+  const x0 = Math.round(x * K);
+  const x1 = Math.round((x + 3) * K) - 1;
+  const y0 = Math.round(top * K);
+  const y1 = Math.round(bottom * K);
+  if (y1 < y0) return;
+  const bootTop = Math.max(y0, y1 - 2);
+  const mid = x0 + ((x1 - x0) >> 1);
+  for (let yy = y0; yy < bootTop; yy++) {
+    g.set(x0, yy, back ? 'o' : 'O');
+    for (let xx = x0 + 1; xx < x1; xx++) g.set(xx, yy, back ? 'O' : 'O');
+    g.set(x1, yy, back ? 'o' : 'p');
+    if (!back) g.set(x0, yy, 'o');
   }
-  for (let y = bootTop; y <= bottom; y++) {
-    g.set(x, y, 'O');
-    g.set(x + 1, y, back ? 'O' : 'p');
-    g.set(x + 2, y, 'O');
+  for (let yy = bootTop; yy <= y1; yy++) {
+    g.set(x0, yy, 'O');
+    g.set(x1, yy, 'O');
+    g.set(mid, yy, back ? 'O' : 'p');
+    if (mid + 1 <= x1) g.set(mid + 1, yy, back ? 'O' : 'p');
   }
   // 靴底
-  g.hline(x, x + 2, bottom, 'o');
+  for (let xx = x0; xx <= x1; xx++) g.set(xx, y1, 'o');
+  g.set(mid, y1, back ? 'o' : 'p');
   // 向外微微张开的脚尖
   if (!back) {
-    g.set(x + (x < 12 ? -1 : 3), bottom, 'O');
+    const outer = x < 12 ? x0 - 1 : x1 + 1;
+    if (outer >= 0 && outer < SIZE) {
+      g.set(outer, y1, 'O');
+      g.set(outer, y1 - 1, 'O');
+    }
   }
 }
 
 // ============================================================
-// 上半身
+// 上半身（24 空间坐标，经 Pen 放大 4/3）
 // ============================================================
 
 /** 侧面朝右的上半身（兜帽 + 脸 + 围巾 + 皮甲 + 手臂），dy = 呼吸 / 落步下沉 */
-function upperSide(g: PixelGrid, dy: number, arm: ArmPose, scarfPhase: number): void {
+function upperSide(g: Pen, dy: number, arm: ArmPose, scarfPhase: number): void {
   // 兜帽
   g.ellipse(10.9, 6.4 + dy, 4.9, 4.2, 't');
   g.ellipse(10.7, 6.1 + dy, 4.3, 3.7, 'T');
   g.ellipse(10.0, 5.2 + dy, 2.8, 2.1, 'u');
   g.ellipse(9.5, 4.5 + dy, 1.3, 0.9, 'U');
+  // 兜帽下沿的暗部
+  g.ellipse(9.0, 9.6 + dy, 3.2, 0.9, 't');
   // 脸（右侧）
   g.ellipse(13.3, 8.0 + dy, 2.5, 2.9, 'n');
   // 额头处兜帽的阴影
@@ -114,28 +197,29 @@ function upperSide(g: PixelGrid, dy: number, arm: ArmPose, scarfPhase: number): 
   g.rect(7, 16 + dy, 9, 1, 'o');
   g.rect(11, 16 + dy, 2, 1, 'F');
   g.set(12, 16 + dy, 'K');
-  // 手臂
+  // 手臂（放大后加粗到 2px）
   if (arm === 'strike') {
-    g.line(12, 13 + dy, 18, 14 + dy, 'O');
-    g.line(12, 14 + dy, 18, 15 + dy, 'p');
+    g.line(12, 13 + dy, 18, 14 + dy, 'O', 2);
+    g.line(12, 14 + dy, 18, 15 + dy, 'p', 2);
     g.rect(18, 13 + dy, 2, 2, 'n');
   } else if (arm === 'wind') {
-    g.line(12, 13 + dy, 9, 14 + dy, 'O');
-    g.line(12, 14 + dy, 9, 15 + dy, 'p');
+    g.line(12, 13 + dy, 9, 14 + dy, 'O', 2);
+    g.line(12, 14 + dy, 9, 15 + dy, 'p', 2);
     g.rect(8, 13 + dy, 2, 2, 'n');
   } else if (arm === 'recover') {
-    g.line(12, 13 + dy, 15, 14 + dy, 'O');
-    g.line(12, 14 + dy, 15, 15 + dy, 'p');
+    g.line(12, 13 + dy, 15, 14 + dy, 'O', 2);
+    g.line(12, 14 + dy, 15, 15 + dy, 'p', 2);
     g.rect(15, 14 + dy, 2, 2, 'n');
   } else {
-    g.line(12, 13 + dy, 13, 15 + dy, 'O');
-    g.line(12, 14 + dy, 13, 16 + dy, 'p');
+    g.line(12, 13 + dy, 13, 15 + dy, 'O', 2);
+    g.line(12, 14 + dy, 13, 16 + dy, 'p', 2);
     g.set(13, 16 + dy, 'n');
+    g.set(14, 16 + dy, 'n');
   }
 }
 
 /** 正面（朝下）或背面（朝上）的上半身 */
-function upperFront(g: PixelGrid, dy: number, arm: ArmPose, scarfPhase: number, back: boolean): void {
+function upperFront(g: Pen, dy: number, arm: ArmPose, scarfPhase: number, back: boolean): void {
   if (back) {
     // 兜帽背面
     g.ellipse(11.5, 6.3 + dy, 4.9, 4.2, 't');
@@ -198,10 +282,10 @@ function upperFront(g: PixelGrid, dy: number, arm: ArmPose, scarfPhase: number, 
   // 手臂
   if (arm === 'strike') {
     // 正面出拳：右臂向外伸出、拳头在前；左臂后收
-    g.line(16, 13 + dy, 19, 14 + dy, 'O');
-    g.line(16, 14 + dy, 19, 15 + dy, 'p');
+    g.line(16, 13 + dy, 19, 14 + dy, 'O', 2);
+    g.line(16, 14 + dy, 19, 15 + dy, 'p', 2);
     g.rect(19, 13 + dy, 2, 2, 'n');
-    g.line(7, 13 + dy, 5, 14 + dy, 'o');
+    g.line(7, 13 + dy, 5, 14 + dy, 'o', 2);
     g.rect(4, 14 + dy, 2, 2, 'n');
   } else if (arm === 'wind') {
     g.rect(5, 13 + dy, 2, 2, 'o');
@@ -211,7 +295,7 @@ function upperFront(g: PixelGrid, dy: number, arm: ArmPose, scarfPhase: number, 
   } else if (arm === 'recover') {
     g.rect(5, 13 + dy, 2, 3, 'o');
     g.set(5, 16 + dy, 'n');
-    g.line(16, 13 + dy, 18, 14 + dy, 'O');
+    g.line(16, 13 + dy, 18, 14 + dy, 'O', 2);
     g.rect(18, 14 + dy, 2, 2, 'n');
   } else {
     // 自然下垂
@@ -231,22 +315,22 @@ function upperFront(g: PixelGrid, dy: number, arm: ArmPose, scarfPhase: number, 
 
 /** 侧面帧 */
 function sideFrame(bob: number, strideA: number, strideB: number, liftA: number, liftB: number, arm: ArmPose, scarfPhase: number): string[] {
-  const g = grid();
+  const p = new Pen();
   const top = 17 + bob;
-  legSide(g, 9 + strideB, top, 22 - liftB, true, false); // 远侧腿（暗）
-  legSide(g, 12 + strideA, top, 22 - liftA, false, true); // 近侧腿（亮）
-  upperSide(g, bob, arm, scarfPhase);
-  return finish(g);
+  legSide(p.g, 9 + strideB, top, 22 - liftB, true, false); // 远侧腿（暗）
+  legSide(p.g, 12 + strideA, top, 22 - liftA, false, true); // 近侧腿（亮）
+  upperSide(p, bob, arm, scarfPhase);
+  return finish(p);
 }
 
 /** 正面 / 背面帧 */
 function frontFrame(back: boolean, bob: number, liftA: number, liftB: number, arm: ArmPose, scarfPhase: number): string[] {
-  const g = grid();
+  const p = new Pen();
   const top = 17 + bob;
-  legFront(g, 13, top, 22 - liftB, back);
-  legFront(g, 8, top, 22 - liftA, back);
-  upperFront(g, bob, arm, scarfPhase, back);
-  return finish(g);
+  legFront(p.g, 13, top, 22 - liftB, back);
+  legFront(p.g, 8, top, 22 - liftA, back);
+  upperFront(p, bob, arm, scarfPhase, back);
+  return finish(p);
 }
 
 // ============================================================
@@ -254,15 +338,16 @@ function frontFrame(back: boolean, bob: number, liftA: number, liftB: number, ar
 // ============================================================
 
 const DEATH_CROUCH = ((): string[] => {
-  const g = grid();
-  legSide(g, 9, 19, 22, true, false);
-  legSide(g, 12, 19, 22, false, true);
-  upperSide(g, 2, 'rest', 0);
-  return finish(g);
+  const p = new Pen();
+  legSide(p.g, 9, 19, 22, true, false);
+  legSide(p.g, 12, 19, 22, false, true);
+  upperSide(p, 2, 'rest', 0);
+  return finish(p);
 })();
 
 const DEATH_KNEEL = ((): string[] => {
-  const g = grid();
+  const p = new Pen();
+  const g = p;
   // 跪倒：上半身前倾，双腿折叠在身下
   g.rect(8, 19, 8, 3, 'o');
   g.rect(7, 21, 10, 1, 'O');
@@ -279,60 +364,64 @@ const DEATH_KNEEL = ((): string[] => {
   g.hline(8, 13, 15, 'h');
   g.rect(8, 16, 8, 2, 'O');
   g.rect(11, 17, 2, 1, 'F');
-  return finish(g);
+  return finish(p);
 })();
 
 const DEATH_LIE = ((): string[] => {
-  const g = grid();
+  const p = new Pen();
   // 躺平：兜帽在左，身体向右横躺
-  g.ellipse(7, 17.5, 4.2, 3.6, 't');
-  g.ellipse(6.8, 17.2, 3.6, 3.0, 'T');
-  g.ellipse(6.2, 16.4, 2.2, 1.6, 'u');
-  g.ellipse(10, 18, 2, 2.2, 'n');
-  g.rect(10, 17, 1, 1, '1');
-  g.rect(11, 16, 7, 4, 'O');
-  g.hline(12, 16, 16, 'p');
-  g.rect(12, 18, 6, 2, 'G');
-  g.hline(13, 16, 18, 'h');
-  g.rect(17, 17, 2, 3, 'o');
-  g.rect(18, 19, 4, 2, 'o');
-  g.rect(19, 20, 3, 1, 'O');
-  return finish(g);
+  p.ellipse(7, 17.5, 4.2, 3.6, 't');
+  p.ellipse(6.8, 17.2, 3.6, 3.0, 'T');
+  p.ellipse(6.2, 16.4, 2.2, 1.6, 'u');
+  p.ellipse(10, 18, 2, 2.2, 'n');
+  p.rect(10, 17, 1, 1, '1');
+  p.rect(11, 16, 7, 4, 'O');
+  p.hline(12, 16, 16, 'p');
+  p.rect(12, 18, 6, 2, 'G');
+  p.hline(13, 16, 18, 'h');
+  p.rect(17, 17, 2, 3, 'o');
+  p.rect(18, 19, 4, 2, 'o');
+  p.rect(19, 20, 3, 1, 'O');
+  return finish(p);
 })();
 
 const DEATH_REMAINS = ((): string[] => {
-  const g = grid();
+  const p = new Pen();
   // 一小堆残骸：兜帽、围巾与皮甲碎片
-  g.ellipse(10, 19.5, 5.2, 2.5, 'o');
-  g.ellipse(12, 18.5, 3.6, 1.8, 'O');
-  g.ellipse(8, 17.8, 2.8, 2.0, 'T');
-  g.ellipse(7.6, 17.4, 1.8, 1.2, 'u');
-  g.hline(10, 15, 19, 'G');
-  g.hline(11, 14, 18, 'h');
-  g.set(9, 20, 'F');
-  g.set(14, 20, 'F');
-  g.set(11, 16, 't');
-  return finish(g);
+  p.ellipse(10, 19.5, 5.2, 2.5, 'o');
+  p.ellipse(12, 18.5, 3.6, 1.8, 'O');
+  p.ellipse(8, 17.8, 2.8, 2.0, 'T');
+  p.ellipse(7.6, 17.4, 1.8, 1.2, 'u');
+  p.hline(10, 15, 19, 'G');
+  p.hline(11, 14, 18, 'h');
+  p.set(9, 20, 'F');
+  p.set(14, 20, 'F');
+  p.set(11, 16, 't');
+  p.ellipse(11, 20.4, 4.6, 1.5, 'o');
+  p.hline(7, 10, 20, 'O');
+  p.set(6, 19, 'o');
+  p.set(15, 19, 'o');
+  return finish(p);
 })();
 
 const DODGE = ((): string[] => {
-  const g = grid();
+  const p = new Pen();
   // 翻滚：团成球，兜帽朝右露一只眼
-  g.ellipse(11.5, 13.5, 6.2, 5.4, 't');
-  g.ellipse(11.2, 13.2, 5.6, 4.8, 'T');
-  g.ellipse(9.4, 11.2, 3.0, 2.2, 'u');
-  g.ellipse(8.6, 10.4, 1.4, 1.0, 'U');
-  g.ellipse(13.6, 12.6, 2.8, 2.8, 'n');
-  g.rect(14, 11, 2, 2, '1');
-  g.ellipse(9.0, 15.6, 2.2, 1.8, 'o');
+  p.ellipse(11.5, 13.5, 6.2, 5.4, 't');
+  p.ellipse(11.2, 13.2, 5.6, 4.8, 'T');
+  p.ellipse(9.4, 11.2, 3.0, 2.2, 'u');
+  p.ellipse(8.6, 10.4, 1.4, 1.0, 'U');
+  p.ellipse(13.6, 12.6, 2.8, 2.8, 'n');
+  p.rect(14, 11, 2, 2, '1');
+  p.ellipse(9.0, 15.6, 2.2, 1.8, 'o');
   // 围巾缠在球身
   for (let x = 5; x <= 18; x++) {
     const t = (x - 11.5) / 6.4;
     const y = Math.round(15.5 - t * t * 1.2);
-    g.set(x, y, 'G');
-    g.set(x, y + 1, x % 2 === 0 ? 'h' : 'G');
+    p.set(x, y, 'G');
+    p.set(x, y + 1, x % 2 === 0 ? 'h' : 'G');
   }
-  return finish(g);
+  return finish(p);
 })();
 
 // ============================================================

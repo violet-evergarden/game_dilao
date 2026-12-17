@@ -614,3 +614,23 @@ menu ──新游戏/继续──▶ playing ◀──▶ paused
 - 新增 `tests/shop.test.ts`（出售定价与出售逻辑）、`tests/combat.test.ts` 增加近战射程 / 五把武器技能 / 扫掠碰撞 / 追踪弹测试；`tests/sprites.test.ts` 更新为 24×24×17 帧×3 张玩家表与新技能图标；`tests/player.test.ts` 替身补 `castWeaponSkill`。
 - `tools/shot.mjs` 的无头 Chrome 改用 ANGLE + SwiftShader 以启用 WebGL（真实浏览器不受影响），并加固临时目录清理；`tools/e2e/boss.mjs` 击败 Boss 后卸下测试机器人、换层等待放宽以适配无头软件渲染首帧；`tools/e2e/misc.mjs` 增加商店出售步骤。
 - `tools/e2e/helpers.mjs` 新增 `waitReady`（轮询等待 `window.__abyss` 就绪），所有用例在无头软件渲染下不再依赖固定等待时间。
+
+### 17.5 主角体型 / 手持武器 / 场景细节（2026-12 第三批）
+
+- **主角 32×32**：`sprites/playerSprites.ts` 用 `Pen`（坐标 ×4/3 重光栅化）把 24 空间设计稿画进 32×32 网格，锚点 `(16,31)`；腿部按像素空间重画（4px 宽腿、3 行靴子、脚尖）；15% 不透明像素阈值对死亡残骸帧单独补了几粒残骸。`tests/sprites.test.ts` 的尺寸期望同步为 `[32,32]`；背包角色预览改为 2 倍（64px）并重排了左侧槽位；主菜单主角站姿下移 4px。
+- **手持武器摆位 `renderer/weaponView.ts`**：`computeWeaponPose(world, rx, ry)` 返回复用单例：
+  - 肩部基准点 `(rx, ry − 10)`，握柄沿瞄准方向前伸 `GRIP_DIST = 10`，右手侧偏移 `HAND_SIDE = 2`（`−sin·2, cos·2`）；蓄力时 `−2`，挥砍时 `+3.5·sin(progress·π)` 前探；
+  - 朝向判定与旧版一致（按住攻击或攻击姿态用 `aimAngle`，否则 `weaponAngle`）；攻击动画期间 `rotation = aim + (progress − 0.5)·0.9π`；
+  - `behind = sin(aim) < −0.35`：朝上时武器与双手画在人物身后（2D 在 `drawEntities` 前后各画一遍；Three 用 `z = playerZ − 0.25`），不再糊在脸上；
+  - 世界武器新精灵 `wpnw_shortsword / wpnw_longsword / wpnw_bow / wpnw_staff / wpnw_fire`（24×24，锚点在握柄：刀剑/法杖 `(4,12)`、弓 `(15,12)`）；UI 图标继续用 16×16 的 `wpn_*`；
+  - 握柄上叠 4×4 手部像素 `HAND_PATTERN`（`o` 描边 / `n` 亮肤色 / `M` 暗肤色；2D 用 `drawHand2D`，Three 用 `handTex` 精灵）；双手武器（长剑/弓/法杖/火焰）在握柄后方 6px 再画一只副手；
+  - 主角脚下椭圆影子加宽到 18px（2D 与 Three 一致）。
+- **场景细节**：
+  - `tileSprites.ts`：新增 `floor_?_4`（大石板）、`floor_?_5`（裂纹旧砖）、`wall_?_face_b`（裂纹 + 崩角）、`wall_?_face_c`（苔藓 / 第三层为晶簇）、`wall_?_top_b`（缺角顶面）；`buildChunk` 用 `variant % 6` 与 `(variant>>2)&3` 选变体。
+  - `decorSprites.ts`：新增 `decor_candles / decor_rubble / decor_mushrooms / decor_skulls / decor_vines / decor_chain`（均 ≤16×16，走既有 `decor_` 前缀校验）；`buildChunk` 按瓦片哈希在空装饰的墙根 / 墙边格子上补充摆放（蜡烛/骷髅堆 1/17、1/29；碎石 1/23；蘑菇 1/31），墙面脸瓦片按 `(hsh>>5)&15` 叠藤蔓 / 铁链。
+  - `roomDecor.ts`：`paintRoomMotifs(g, world, originX, originY, chunkPx)` 在分块缓存里绘制房间地面纹章——Boss 房六芒召唤法阵（双环 + 刻度 + 六芒星 + 魔眼 + 四角菱形）、商店房金边织纹地毯 + 流苏 + 菱形花纹、宝箱房金色圆徽、起点房青绿阵纹、精英房暗红战纹；只影响静态地形，不改任何逻辑。
+- **氛围光照**：
+  - `Renderer.renderLightCanvas` 房间氛围色（Boss `rgba(30,9,28,0.55)`、商店 `rgba(18,10,12,0.44)`、默认 `rgba(8,6,20,0.46)`）；除玩家 / 火把 / 传送门外，新增未使用神龛、火焰弹（随 scale 增大）、追踪魔弹、深渊弹与 `FxSystem.forEachLight` 提供的大号扩散圆环（爆炸 / 技能）作为瞬时照明；最后叠椭圆暗角（vignette）。
+  - 同一遍计算顺带收集 `GlowLight[]`（屏幕逻辑坐标）：暖色火把、玩家（蓄力时青色）、传送门紫光、神龛、火焰弹 / 奥术弹、FX 圆环颜色。Three 层用加法混合精灵池（`glowTex` 径向渐变 + `AdditiveBlending`，`renderOrder = 12`、`z = 320`，画在光照覆盖层之上）；2D 回退用 `lighter` 合成模式的径向渐变（`drawGlows2D`）。
+  - `IFxSystem` 新增可选 `forEachLight?(cb)`。
+- **测试**：新增 `tests/weaponView.test.ts`（姿势/前后层/双手副手/蓄力后收/挥砍前探 5 项）；`tests/sprites.test.ts` 更新玩家尺寸 32×32、`wpnw_` 24×24 与 `weaponSprites` 前缀；`tools/e2e/helpers.mjs` 新增 `waitFor` 轮询助手，`basic` 用例的暂停/设置/背包状态切换改为等待条件满足（保留全部断言，避免无头软件渲染帧率波动导致的偶发超时）。

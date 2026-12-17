@@ -1338,6 +1338,8 @@ export interface IFxSystem {
   trail(x: number, y: number, color: string): void;
   /** 连锁闪电：从 (x0, y0) 到 (x1, y1) 的一条折线闪电，约 0.15 秒消散 */
   bolt(x0: number, y0: number, x1: number, y1: number, color: string): void;
+  /** 可选：遍历当前可发光的大号扩散圆环（爆炸 / 技能闪光），供光照层做瞬时照明与辉光 */
+  forEachLight?(cb: (x: number, y: number, radius: number, alpha: number, color: string) => void): void;
 }
 
 // ============================================================

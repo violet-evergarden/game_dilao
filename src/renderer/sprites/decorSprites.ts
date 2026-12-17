@@ -1,4 +1,5 @@
 import type { SpriteDef, SpriteSheetDef } from '../../core/contracts';
+import { PixelGrid } from '../PixelGrid';
 
 const def = (key: string, rows: string[], anchorX?: number, anchorY?: number): SpriteDef => ({
   key,
@@ -132,6 +133,101 @@ const PUDDLE = [
   '...vvvvvv.....',
   '..............',
 ];
+
+/* ---------------------------------------------------------------- 环境小摆件（墙根 / 角落） */
+
+/** 墙根的三支蜡烛 + 蜡油盘 */
+const CANDLES = [
+  '....j.......',
+  '...iKi......',
+  '...iFi...j..',
+  '...oOo..iKi.',
+  '...oPo..oOo.',
+  '...oOo..oPo.',
+  '.j.oOo..oOo.',
+  'iKi.oOo.oPo.',
+  'oPo.oOo.oOo.',
+  '.oO.oOo.oOo.',
+  '.OOOOOOOOOO.',
+  '..000000000.',
+];
+
+/** 崩落的碎石堆 */
+const RUBBLE = [
+  '............',
+  '..44...33...',
+  '.4663.4c53..',
+  '.4443.4453..',
+  '..33...33...',
+  '...44.......',
+  '..4663..33..',
+  '...33..444..',
+];
+
+/** 阴暗处发光的青色蘑菇 */
+const MUSHROOMS = [
+  '..........',
+  '..uU......',
+  '.uUUu..uU.',
+  '..uU..uUUu',
+  '..0T..uU0.',
+  '..0T...0T.',
+  '.0TT0.0TT0',
+  '.0000.0000',
+];
+
+/** 角落的骷髅堆 */
+const SKULLS = [
+  '............',
+  '..6666......',
+  '.677776.44..',
+  '.670076.44..',
+  '.670076.44..',
+  '.677776.44..',
+  '..6666..44..',
+  '...6.6.44...',
+  '............',
+  '............',
+];
+
+/** 挂在墙面上沿垂下的藤蔓（16×16，透明底，叠在墙面瓦片上） */
+const makeVines = (): string[] => {
+  const g = new PixelGrid(16, 16);
+  const strands: [number, number][] = [[2, 10], [6, 13], [10, 7], [14, 11]];
+  for (const [sx, len] of strands) {
+    for (let k = 0; k < len; k++) {
+      const x = sx + (k > 2 && k % 3 === 0 ? 1 : 0) - (k > 5 && k % 5 === 0 ? 1 : 0);
+      const c = k % 3 === 0 ? 'r' : k % 3 === 1 ? 'Q' : 'q';
+      g.set(x, k, c);
+      if (k % 2 === 0 && x + 1 < 16) g.set(x + 1, k, 'Q');
+      if (k % 3 === 2 && x - 1 >= 0) g.set(x - 1, k, 'q');
+      if (k === 0) g.set(x, k, 'R');
+    }
+    g.set(sx, Math.min(15, len), 'R');
+  }
+  return g.rows();
+};
+
+/** 挂在墙面上的铁链（8×16，透明底） */
+const makeChain = (): string[] => {
+  const g = new PixelGrid(8, 16);
+  for (let y = 0; y < 14; y += 3) {
+    // 竖向链环
+    g.set(3, y, '6');
+    g.set(4, y, '6');
+    g.set(3, y + 1, '5');
+    g.set(4, y + 1, '5');
+    // 横向链环
+    g.hline(2, 5, y + 2, '4');
+    g.set(2, y + 2, '5');
+    g.set(5, y + 2, '5');
+  }
+  g.set(3, 14, '5');
+  g.set(4, 14, '5');
+  g.set(3, 15, '4');
+  g.set(4, 15, '4');
+  return g.rows();
+};
 
 /* ---------------------------------------------------------------- 火把（3 帧） */
 
@@ -379,6 +475,12 @@ const build = (): (SpriteDef | SpriteSheetDef)[] => {
     def('decor_blood', BLOOD),
     def('decor_web', makeWeb()),
     def('decor_puddle', PUDDLE),
+    def('decor_candles', CANDLES),
+    def('decor_rubble', RUBBLE),
+    def('decor_mushrooms', MUSHROOMS),
+    def('decor_skulls', SKULLS),
+    def('decor_vines', makeVines()),
+    def('decor_chain', makeChain()),
     sheet('torch', [TORCH_0, TORCH_1, TORCH_2].map((rows, i) => frame('torch', i, rows, 4, 9))),
   ];
 
