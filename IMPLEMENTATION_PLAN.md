@@ -7,7 +7,7 @@
 >
 > **技术路线声明**：沿用现有 TypeScript + Vite + 640×360 逻辑画布的 Canvas 2D 逻辑与 UI 体系，不改成 3D、不重写核心系统。世界渲染保持现状双路径（`ThreeWorld.ts` 正交相机 2D 像素渲染 + `Renderer.ts` 的 Canvas2D 自动回退）——该方案已由用户确认（方案 A）：**不新增任何 Three.js 能力**，每个新视觉特性必须同时适配两条路径并验证 Canvas2D 回退。
 >
-> **执行进度**：V1 美术规范与素材审计 ✅ → V2 地牢地面与墙壁 ✅（后续模块完成后在此追加）。
+> **执行进度**：V1 美术规范与素材审计 ✅ → V2 地牢地面与墙壁 ✅ → V3 房间场景与楼层主题 ✅（后续模块完成后在此追加）。
 >
 > 与 `docs/UPGRADE-PLAN.md` 的关系：`UPGRADE-PLAN.md` 是上一轮任务的 P0–P9 计划（P0/P1 已完成，P2–P9 未做）。本文件覆盖本次 30 个模块清单，并把 UPGRADE-PLAN 尚未完成的 P2–P9 合并进对应批次，**后续以本文件的批次与模块编号推进**。
 
@@ -812,7 +812,8 @@
 - **涉及**：`tileSprites.ts`、`decorSprites.ts`、`Renderer.buildChunk`、`DungeonGenerator.decorate`、`RoomLayouts.ts`。
 - **验收**：精灵审计通过；同一房间新旧截图对比重复感下降；Canvas2D 回退与 WebGL 截图一致。
 
-#### V3 房间场景与楼层主题（模块 03，吸收 P3 环境分层）
+#### V3 房间场景与楼层主题（模块 03，吸收 P3 环境分层）✅ 已完成（2026-12-17）
+- **完成情况**：新增 `renderer/floorTheme.ts` 楼层主题表（三层各自的夜色基色、暗角强度、玩家 / 火把辉光色、环境粒子配置、Boss 房夜色与 `roomAmbient()`），Renderer 光照画布 / 2D 尘埃与 ThreeWorld 尘埃点云共用 `sampleDust`（1 层缓落尘埃 22 个 / 2 层上浮磷火 16 个 / 3 层上升火星 20 个）；装饰点缀按主题倾向加权（墓穴更多蘑菇 / 骷髅 / 棺材 / 藤蔓，深渊更多破损武器 / 符文）；三个 Boss 房各有独立法阵配色与中心符号（史莱姆王毒绿三滴、骸骨领主暗红菱阵骨十字、深渊之主紫色六芒星魔眼）与场地夜色；`IRoom` 追加可选 `motif`（hidden/cursed/challenge/rest/teleport）并在 `roomDecor.ts` 预留五种特殊房间纹章与地面染色（G2 接逻辑）；`RoomLayouts` 新增「中央平台房」`platform` 布局（深坑环 + 四向双格桥 + 平台四角短柱）；新增 `tests/floorTheme.test.ts`，`tests/dungeon.test.ts` 布局白名单加入 platform。
 - **目标**：三层主题各自成境；特殊房间有独立视觉语言。
 - **任务**：楼层主题表（每层：夜色基色、暗角、玩家光色温、环境粒子类型（尘埃 / 磷火 / 火星）、装饰权重、纹章配色）；新增「中央平台房」布局；为隐藏 / 诅咒 / 挑战 / 休息 / 传送房预留纹章与地砖（在 G2 接逻辑）；Boss 房场地氛围（每 Boss 一套地面纹章 + 光色）。
 - **涉及**：`Renderer.renderLightCanvas`、`ThreeWorld.updateDust`、`roomDecor.ts`、`RoomLayouts.ts`、`DungeonGenerator`。

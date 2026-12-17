@@ -14,6 +14,8 @@ import { computeWeaponPose, drawHand2D } from './weaponView';
 import { hurtFlashColor, hurtRing, invulnBlinkAlpha, PLAYER_HURT_FLASH } from './feedback';
 import { paintRoomMotifs } from './roomDecor';
 import { pickFloorVariant } from './sprites/tileSprites';
+import { floorTheme, motifTint, roomAmbient, sampleDust } from './floorTheme';
+import type { DustSample } from './floorTheme';
 
 /** 装饰编号 1..10 对应的精灵 key（编号 20 是火把，单独处理）。 */
 export const DECOR_KEYS: readonly string[] = [
@@ -34,14 +36,10 @@ const TORCH_DECOR = 20;
 const LIGHT_W = LOGICAL_W / 4;
 const LIGHT_H = LOGICAL_H / 4;
 const LIGHT_SCALE = 4;
-/** 环境暗度（0..1）：整屏蒙上的夜色，由光源挖空 */
-const AMBIENT_DARK = 0.46;
 /** 玩家自身的光照半径（逻辑像素） */
 const PLAYER_LIGHT_RADIUS = 78;
 /** 火把的光照半径（逻辑像素） */
 const TORCH_LIGHT_RADIUS = 46;
-/** 漂浮尘埃粒子数量 */
-const DUST_COUNT = 22;
 const CHUNK_TILES = 8;
 const CHUNK_PX = CHUNK_TILES * TILE;
 const MAX_CHUNKS = 64;
@@ -115,6 +113,8 @@ export class Renderer implements IRenderer {
   readonly mode: 'webgl' | 'canvas';
   /** 每帧由光照计算顺带收集的辉光（暖色火把 / 玩家 / 火焰弹 / 爆炸闪光等） */
   private readonly glows: GlowLight[] = [];
+  /** 环境粒子取样复用对象（避免每帧分配） */
+  private readonly dustScratch: DustSample = { x: 0, y: 0, a: 0, c: 0 };
 
   private readonly onResize = (): void => this.resize();
 
@@ -282,7 +282,7 @@ export class Renderer implements IRenderer {
     ctx.drawImage(this.lightCanvas, 0, 0, LOGICAL_W, LOGICAL_H);
     ctx.imageSmoothingEnabled = false;
     this.drawGlows2D(ctx);
-    this.drawDust(ctx, world.time.elapsed);
+    this.drawDust(ctx, world);
   }
 
   /**
@@ -297,13 +297,10 @@ export class Renderer implements IRenderer {
     if (!lc) return;
     const t = world.time.elapsed;
     const room = world.currentRoom;
-    // 房间氛围：Boss 房偏暗红紫、商店房偏暖、其余为地牢冷夜色
-    const amb =
-      room && room.type === RoomType.Boss
-        ? 'rgba(30, 9, 28, 0.55)'
-        : room && room.type === RoomType.Shop
-          ? 'rgba(18, 10, 12, 0.44)'
-          : `rgba(8, 6, 20, ${AMBIENT_DARK})`;
+    // 楼层主题（第 8 批 V3）：每层独立的夜色基色、暗角强度、光环 / 火把辉光色与环境粒子
+    const th = floorTheme(world.floor);
+    // 房间氛围：Boss 房用该层 Boss 的场地色调、商店房偏暖、其余用楼层默认夜色
+    const amb = roomAmbient(th, room ? room.type : null);
     lc.globalCompositeOperation = 'source-over';
     lc.globalAlpha = 1;
     lc.clearRect(0, 0, LIGHT_W, LIGHT_H);
@@ -338,7 +335,7 @@ export class Renderer implements IRenderer {
     if (p.charging) pr += 14;
     const pLightY = pSY - 8; // 光源略偏人物上半身
     cut(pSX, pLightY, pr, 0.96);
-    addGlow(pSX, pLightY, pr * 0.95, p.charging ? '#8ee8d0' : '#ffd9a0', p.charging ? 0.14 : 0.1);
+    addGlow(pSX, pLightY, pr * 0.95, p.charging ? '#8ee8d0' : th.playerGlow, p.charging ? 0.14 : 0.1);
 
     // 视野内的火把（轻微摇曳的暖光 + 辉光）
     const map = world.dungeon.tileMap;
@@ -355,7 +352,7 @@ export class Renderer implements IRenderer {
         const lx = tx * TILE + 8 - camX;
         const ly = ty * TILE + 10 - camY;
         cut(lx, ly, TORCH_LIGHT_RADIUS * flicker, 0.9);
-        addGlow(lx, ly - 2, TORCH_LIGHT_RADIUS * 0.85 * flicker, '#f7a83b', 0.22 * flicker);
+        addGlow(lx, ly - 2, TORCH_LIGHT_RADIUS * 0.85 * flicker, th.torchGlow, 0.22 * flicker);
       }
     }
 
@@ -412,7 +409,7 @@ export class Renderer implements IRenderer {
     const vg = lc.createRadialGradient(0, 0, LIGHT_W * 0.28, 0, 0, LIGHT_W * 0.66);
     vg.addColorStop(0, 'rgba(4, 3, 10, 0)');
     vg.addColorStop(0.62, 'rgba(4, 3, 10, 0.12)');
-    vg.addColorStop(1, 'rgba(4, 3, 10, 0.62)');
+    vg.addColorStop(1, `rgba(4, 3, 10, ${th.vignette})`);
     lc.fillStyle = vg;
     lc.fillRect(-LIGHT_W, -LIGHT_W * 2, LIGHT_W * 2, LIGHT_W * 4);
     lc.restore();
@@ -439,17 +436,18 @@ export class Renderer implements IRenderer {
   }
 
   /** 漂浮在画面上的细小尘埃：低成本的环境动画（纯屏幕空间，确定性轨迹） */
-  private drawDust(ctx: CanvasRenderingContext2D, t: number): void {
+  /** 环境粒子（第 8 批 V3）：按楼层主题画漂浮尘埃（1 层）/ 上浮磷火（2 层）/ 上升火星（3 层），与 ThreeWorld 共用取样函数 */
+  private drawDust(ctx: CanvasRenderingContext2D, world: IWorld): void {
+    const th = floorTheme(world.floor);
+    const d = th.dust;
+    const t = world.time.elapsed;
     const prev = ctx.globalAlpha;
-    ctx.fillStyle = '#b9b7c4';
-    for (let i = 0; i < DUST_COUNT; i++) {
-      const seed = i * 127.1 + 43.7;
-      const sp = 3 + ((i * 37) % 5);
-      const x = (((seed * 61.3 + t * sp) % LOGICAL_W) + LOGICAL_W) % LOGICAL_W;
-      const y = (((seed * 23.9 + t * (sp * 0.45) + Math.sin(t * 0.7 + i) * 6) % LOGICAL_H) + LOGICAL_H) % LOGICAL_H;
-      const a = 0.18 + 0.2 * (0.5 + 0.5 * Math.sin(t * 1.6 + i * 1.9));
-      ctx.globalAlpha = a;
-      ctx.fillRect(Math.round(x), Math.round(y), 1, 1);
+    const s = this.dustScratch;
+    for (let i = 0; i < d.count; i++) {
+      sampleDust(th, i, t, s);
+      ctx.fillStyle = d.colors[s.c];
+      ctx.globalAlpha = s.a;
+      ctx.fillRect(Math.round(s.x), Math.round(s.y), 1, 1);
     }
     ctx.globalAlpha = prev;
   }
@@ -556,7 +554,7 @@ export class Renderer implements IRenderer {
         switch (type) {
           case TileType.Floor:
             this.drawTileSpriteAt(g, sprites, floorKey, lx, ly);
-            this.floorTone(g, lx, ly, tx, ty, map.variant[i]);
+            this.floorTone(g, world, lx, ly, tx, ty, map.variant[i]);
             break;
           case TileType.Wall: {
             const below = map.get(tx, ty + 1);
@@ -574,7 +572,7 @@ export class Renderer implements IRenderer {
           }
           case TileType.Pillar:
             this.drawTileSpriteAt(g, sprites, floorKey, lx, ly);
-            this.floorTone(g, lx, ly, tx, ty, map.variant[i]);
+            this.floorTone(g, world, lx, ly, tx, ty, map.variant[i]);
             this.drawTileSpriteAt(g, sprites, `pillar_${theme}`, lx, ly);
             break;
           case TileType.Pit:
@@ -584,7 +582,7 @@ export class Renderer implements IRenderer {
           case TileType.DoorLocked:
             // 门瓦片先画地板，门本身在动态图层绘制
             this.drawTileSpriteAt(g, sprites, floorKey, lx, ly);
-            this.floorTone(g, lx, ly, tx, ty, map.variant[i]);
+            this.floorTone(g, world, lx, ly, tx, ty, map.variant[i]);
             break;
           default:
             continue;
@@ -735,19 +733,20 @@ export class Renderer implements IRenderer {
           const left = map.get(tx - 1, ty);
           const right = map.get(tx + 1, ty);
           // 房间放大 3 倍后按更稀疏的概率摆放（大房间里保持点缀感而不是堆满）；
-          // 第 8 批 V2：墙根 / 墙边新增木箱、木桶、小神像、破损武器、棺材；开阔地新增石像、小祭坛
+          // 第 8 批 V2：墙根 / 墙边新增木箱、木桶、小神像、破损武器、棺材；开阔地新增石像、小祭坛；
+          // 第 8 批 V3：装饰倾向随楼层主题变化——腐朽墓穴更多蘑菇 / 骷髅 / 棺材 / 藤蔓，熔岩深渊更多破损武器 / 符文
           if (up === TileType.Wall) {
             if (hsh % 97 === 0) this.drawCenteredTileSprite(g, sprites, 'decor_candles', lx, ly);
-            else if (hsh % 131 === 0) this.drawCenteredTileSprite(g, sprites, 'decor_skulls', lx, ly);
+            else if (hsh % (theme === 2 ? 79 : 131) === 0) this.drawCenteredTileSprite(g, sprites, 'decor_skulls', lx, ly);
             else if (hsh % 197 === 0) this.drawCenteredTileSprite(g, sprites, 'decor_crate', lx, ly);
             else if (hsh % 211 === 0) this.drawCenteredTileSprite(g, sprites, 'decor_barrel', lx, ly);
             else if (hsh % 223 === 0) this.drawCenteredTileSprite(g, sprites, 'decor_idol', lx, ly);
-            else if (hsh % 229 === 0) this.drawCenteredTileSprite(g, sprites, 'decor_broken_weapon', lx, ly);
+            else if (hsh % (theme === 3 ? 151 : 229) === 0) this.drawCenteredTileSprite(g, sprites, 'decor_broken_weapon', lx, ly);
           } else if ((left === TileType.Wall || right === TileType.Wall) && hsh % 107 === 0) {
             this.drawCenteredTileSprite(g, sprites, 'decor_rubble', lx, ly);
-          } else if ((left === TileType.Wall || right === TileType.Wall) && hsh % 241 === 0) {
+          } else if ((left === TileType.Wall || right === TileType.Wall) && hsh % (theme === 2 ? 113 : 241) === 0) {
             this.drawCenteredTileSprite(g, sprites, 'decor_coffin', lx, ly);
-          } else if (hsh % 149 === 0) {
+          } else if (hsh % (theme === 2 ? 59 : 149) === 0) {
             this.drawCenteredTileSprite(g, sprites, 'decor_mushrooms', lx, ly);
           } else if (hsh % 251 === 0) {
             this.drawCenteredTileSprite(g, sprites, 'decor_statue', lx, ly);
@@ -759,9 +758,9 @@ export class Renderer implements IRenderer {
           const face = below !== TileType.Wall && below !== TileType.Void;
           const wv = (hsh >> 5) & 31;
           if (face) {
-            if (wv === 1) this.drawTileSpriteAt(g, sprites, 'decor_vines', lx, ly);
+            if (wv === 1 || (theme === 2 && wv === 6)) this.drawTileSpriteAt(g, sprites, 'decor_vines', lx, ly);
             else if (wv === 4) this.drawCenteredTileSprite(g, sprites, 'decor_chain', lx, ly);
-            else if (wv === 7) this.drawCenteredTileSprite(g, sprites, 'decor_runes', lx, ly);
+            else if (wv === 7 || (theme === 3 && wv === 3)) this.drawCenteredTileSprite(g, sprites, 'decor_runes', lx, ly);
           } else if (wv === 5 && (hsh & 3) === 0) {
             // 吊灯：挂在侧面墙顶 / 墙角瓦片上（比藤蔓 / 铁链更稀疏，约 1/32 墙格）
             this.drawCenteredTileSprite(g, sprites, 'decor_chandelier', lx, ly);
@@ -795,8 +794,11 @@ export class Renderer implements IRenderer {
     return canvas;
   }
 
-  /** 地面明暗分区（第 8 批 V2）：4×4 瓦片一区的低频哈希分出成片偏暗 / 偏亮区域，再叠加少量单格明暗，打散瓦片网格感 */
-  private floorTone(g: CanvasRenderingContext2D, lx: number, ly: number, tx: number, ty: number, hash: number): void {
+  /**
+   * 地面明暗分区（第 8 批 V2）：4×4 瓦片一区的低频哈希分出成片偏暗 / 偏亮区域，再叠加少量单格明暗，打散瓦片网格感。
+   * 第 8 批 V3：房间带修饰（隐藏 / 诅咒 / 挑战 / 休息 / 传送，预留）时叠一层对应色调。
+   */
+  private floorTone(g: CanvasRenderingContext2D, world: IWorld, lx: number, ly: number, tx: number, ty: number, hash: number): void {
     const region = (((tx >> 2) * 374761393 + (ty >> 2) * 668265263) ^ 0x5bd1e995) >>> 0;
     const r = region % 100;
     if (r < 32) {
@@ -812,6 +814,11 @@ export class Renderer implements IRenderer {
       g.fillRect(lx, ly, TILE, TILE);
     } else if (m === 1) {
       g.fillStyle = 'rgba(210, 205, 235, 0.035)';
+      g.fillRect(lx, ly, TILE, TILE);
+    }
+    const tint = motifTint(world.dungeon.roomAt(tx, ty)?.motif);
+    if (tint) {
+      g.fillStyle = tint;
       g.fillRect(lx, ly, TILE, TILE);
     }
   }

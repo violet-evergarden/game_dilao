@@ -13,9 +13,9 @@ import type { IRng, IRoom, ITileMap, TileType } from '../core/contracts';
 import { T } from './TileMap';
 import { ROOM_TYPE } from './Room';
 
-type TemplateName = 'pillars' | 'blocks' | 'cross' | 'ring' | 'pits' | 'corners' | 'lanes';
+type TemplateName = 'pillars' | 'blocks' | 'cross' | 'ring' | 'pits' | 'corners' | 'lanes' | 'platform';
 
-const TEMPLATES: TemplateName[] = ['pillars', 'blocks', 'cross', 'ring', 'pits', 'corners', 'lanes'];
+const TEMPLATES: TemplateName[] = ['pillars', 'blocks', 'cross', 'ring', 'pits', 'corners', 'lanes', 'platform'];
 
 /** 计算禁止放障碍的瓦片集合（全局索引）。 */
 function buildProtected(room: IRoom, mapWidth: number): Set<number> {
@@ -353,6 +353,59 @@ export function applyLayout(room: IRoom, tileMap: ITileMap, rng: IRng): string {
     return any && placed.length >= 2;
   };
 
+  /**
+   * 中央平台房（第 8 批 V3 新布局）：房间中心留出一座可行走的平台，四周环绕一圈深坑，
+   * 只在上下左右各留两格宽的桥通向平台；平台四角各立一根短石柱。坑环分段原子放置，
+   * 某段被门区 / 中心保护区挡住时只跳过该段（多一个缺口，仍然连通）。
+   */
+  const buildPlatform = (): boolean => {
+    const cx = room.x + Math.floor(room.w / 2);
+    const cy = room.y + Math.floor(room.h / 2);
+    const pw = Math.max(2, Math.min(5, Math.floor(room.w * 0.13)));
+    const ph = Math.max(2, Math.min(4, Math.floor(room.h * 0.13)));
+    const x0 = cx - pw - 1;
+    const x1 = cx + pw + 1;
+    const y0 = cy - ph - 1;
+    const y1 = cy + ph + 1;
+    const bridgeCols = new Set([cx, cx + 1]);
+    const bridgeRows = new Set([cy, cy + 1]);
+    let any = false;
+    // 上下两条坑边：以桥洞为界分左右两段
+    for (const y of [y0, y1]) {
+      const left: [number, number][] = [];
+      const right: [number, number][] = [];
+      for (let x = x0; x <= x1; x++) {
+        if (bridgeCols.has(x)) continue;
+        (x < cx ? left : right).push([x, y]);
+      }
+      if (putMany(left, T.Pit)) any = true;
+      if (putMany(right, T.Pit)) any = true;
+    }
+    // 左右两条坑边：去掉上下角（已含在上下条里），以桥洞为界分上下两段
+    for (const x of [x0, x1]) {
+      const top: [number, number][] = [];
+      const bot: [number, number][] = [];
+      for (let y = y0 + 1; y <= y1 - 1; y++) {
+        if (bridgeRows.has(y)) continue;
+        (y < cy ? top : bot).push([x, y]);
+      }
+      if (putMany(top, T.Pit)) any = true;
+      if (putMany(bot, T.Pit)) any = true;
+    }
+    if (!any) return false;
+    // 平台四角短柱（放不下就跳过，不影响平台成立）
+    putMany(
+      [
+        [cx - pw + 1, cy - ph + 1],
+        [cx + pw - 1, cy - ph + 1],
+        [cx - pw + 1, cy + ph - 1],
+        [cx + pw - 1, cy + ph - 1],
+      ],
+      T.Pillar,
+    );
+    return true;
+  };
+
   const buildTemplate = (name: TemplateName): boolean => {
     switch (name) {
       case 'pillars':
@@ -369,6 +422,8 @@ export function applyLayout(room: IRoom, tileMap: ITileMap, rng: IRng): string {
         return buildCorners();
       case 'lanes':
         return buildLanes();
+      case 'platform':
+        return buildPlatform();
     }
   };
 

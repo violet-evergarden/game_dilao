@@ -709,3 +709,16 @@ menu ──新游戏/继续──▶ playing ◀──▶ paused
   - 拱门门楣 `door_*_arch`（16×16 透明底拱圈 + 楔石 + 短门柱）：`buildChunk` 遍历 `world.dungeon.rooms[].doors`，对 `vertical === false`（左右侧墙、两格竖排）的门洞取上方墙格盖拱圈；上下墙门洞本身 `door_*_v_open` 已是拱形暗门。
 - **新增装饰精灵**（`decorSprites.ts`，全部走 `decor_` 前缀与既有审计豁免）：`decor_barrel`（12×14）、`decor_crate`（12×12）、`decor_statue`（12×16）、`decor_coffin`（14×10）、`decor_broken_weapon`（12×9）、`decor_chandelier`（16×12）、`decor_altar`（14×12）、`decor_idol`（10×13）、`decor_runes`（16×16 透明底叠层）、`decor_puddle_shine`（12×6×2 帧）。`buildChunk` 自动点缀：墙根（上方是墙）新增木箱 `hsh%197`、木桶 `hsh%211`、小神像 `hsh%223`、破损武器 `hsh%229`；墙边（左右是墙）新增棺材 `hsh%241`；开阔地新增石像 `hsh%251`、小祭坛 `hsh%181`；墙面（face）新增符文 `wv===7`；墙顶新增吊灯 `wv===5 && (hsh&3)===0`（约 1/32）。全部为纯视觉、不参与碰撞，不改地牢生成逻辑与存档。
 - **测试**：`tests/sprites.test.ts` 的 `REQUIRED` 扩展到 `floor_*_0..8`、`wall_*_face_s`、`door_*_arch` 与新装饰 key，`expectedSize/expectedFrames` 增加 `decor_puddle_shine`（12×6、2 帧）；新增 `tests/floorVariant.test.ts`（9 变体齐全、256 哈希全覆盖、各主题倾向差异、越界回退）。`tools/e2e/basic.mjs` 在读档对比前先 `stopBot` 并等 500ms 让吸附中的金币结算完，消除暂停 / 背包往返期间机器人又拾取金币导致的偶发金币数不一致。
+
+### 17.11 楼层主题、Boss 场地氛围、特殊房间纹章与中央平台房（2026-12 第十批，IMPLEMENTATION_PLAN V3）
+
+- **楼层主题表 `renderer/floorTheme.ts`**（纯视觉，Renderer 与 ThreeWorld 共用）：
+  - 每层一组 `FloorThemeDef`：`ambient`（夜色）、`vignette`（暗角外圈不透明度）、`playerGlow` / `torchGlow`（辉光色）、`bossAmbient`（Boss 房场地夜色）、`dust`（环境粒子配置）。
+  - 三层：① 古老石制地牢 `rgba(8,6,20,0.46)`、暖金玩家光 `#ffd9a0`、缓落尘埃 22 个 `#b9b7c4`（保持原观感）；② 腐朽墓穴 `rgba(9,17,14,0.50)`、黄绿光 `#d8f2b4` / 绿火把 `#9fe06a`、上浮磷火 16 个（青绿 / 毒绿 / 青蓝）；③ 熔岩深渊 `rgba(22,7,18,0.52)`、紫光 `#dcb8ff` / 紫火把 `#c77dff`、上升火星 20 个（橙 / 橙红 / 黄）。
+  - `roomAmbient(theme, roomType)`：Boss 房 → 该层 `bossAmbient`（史莱姆王毒绿暗、骸骨领主暗红、深渊之主深紫）；商店房 → 暖色 `rgba(18,10,12,0.44)`；其余 → 楼层默认夜色。
+  - `sampleDust(theme, i, t, out)`：屏幕空间 640×360 循环取样的纯函数（位置 / 透明度 / 颜色下标），Renderer `drawDust`（2D）与 ThreeWorld `updateDust`（点云，缓冲上限 22 = `MAX_DUST`，每帧先清零颜色再按本层 `count` 写入）共用同一份公式。
+- **装饰主题倾向**（`Renderer.buildChunk`）：腐朽墓穴骷髅 `hsh%79`、棺材 `hsh%113`、蘑菇 `hsh%59`、藤蔓 `wv∈{1,6}`；熔岩深渊破损武器 `hsh%151`、符文 `wv∈{7,3}`；其余维持 V2 阈值。
+- **Boss 房法阵按层分化**（`roomDecor.ts` `bossCircle(g,cx,cy,r,floor)`）：外环 / 虚线环 / 内环 / 12 刻度 / 四角菱形的骨架不变；1 层毒绿 + 三滴黏液三角与中心大液滴；2 层暗红 + 内接菱形与四角交叉骨 + 眼窝牙列；3 层紫色 + 六芒星与魔眼（原设计）。
+- **特殊房间视觉预留**：`contracts.ts` 的 `IRoom` 追加可选 `motif?: 'hidden' | 'cursed' | 'challenge' | 'rest' | 'teleport'`（G2 生成器写入）；`roomDecor.paintRoomMotifs` 对带 `motif` 的普通房绘制对应纹章（`cursedMark` 紫红裂纹眼、`challengeMark` 双环交叉剑、`restSeal` 暖色火苗、`teleportSeal` 蓝色传送阵、`hiddenSeal` 低透明度青绿暗记）；`Renderer.floorTone` 通过 `motifTint(motif)` 给对应房间地板叠 8%～10% 色调。未设置 `motif` 时行为与之前完全一致。
+- **中央平台房布局 `platform`**（`RoomLayouts.ts`，`TEMPLATES` 增为 8 种）：以房间中心为中心、`pw = clamp(floor(w·0.13),2,5)`、`ph = clamp(floor(h·0.13),2,4)` 的可行走平台，外一圈深坑环；正上 / 正下留 2 格宽桥（列 cx..cx+1）、正左 / 正右留 2 格宽桥（行 cy..cy+1）；坑环按上下左右分段 `putMany` 原子放置（被门区保护区挡住只跳过该段），平台四角放 1 根短柱；仍受 12% 上限、中心保护区与连通性洪泛约束。`tests/dungeon.test.ts` 的合法布局集合加入 `platform`。
+- **测试**：新增 `tests/floorTheme.test.ts`（5 项：三层配色 / 辉光 / Boss 氛围互不相同、粒子数量与漂移方向、取样确定且在屏幕内、`roomAmbient`、`motifTint`）。

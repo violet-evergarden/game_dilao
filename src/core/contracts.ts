@@ -433,6 +433,8 @@ export interface IRoom {
   visited: boolean;
   /** 玩家当前是否在房间内 */
   active: boolean;
+  /** 可选：特殊房间修饰（V3 预留纹章与地面染色，G2 接入生成逻辑）：隐藏 / 诅咒 / 挑战 / 休息 / 传送 */
+  motif?: 'hidden' | 'cursed' | 'challenge' | 'rest' | 'teleport';
   contains(tx: number, ty: number): boolean;
 }
 

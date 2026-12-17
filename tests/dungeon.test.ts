@@ -127,7 +127,7 @@ function validateDungeon(d: IDungeon, floor: number, label: string, checkRoomCou
   }
 
   // 门与房间内部
-  const layoutNames = new Set(['open', 'pillars', 'blocks', 'cross', 'ring', 'pits', 'corners', 'lanes']);
+  const layoutNames = new Set(['open', 'pillars', 'blocks', 'cross', 'ring', 'pits', 'corners', 'lanes', 'platform']);
   for (const r of d.rooms) {
     expect(layoutNames.has(r.layout), label).toBe(true);
     // 门瓦片、门内侧地板

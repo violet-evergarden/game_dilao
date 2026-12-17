@@ -1,7 +1,7 @@
 # 双模型调用统计报告
 
-- 生成时间：2026-12-17T06:36:01.728Z
-- 会话：`55870546-6026-4540-a206-c903b7389e8b`（已持续 250625 秒）
+- 生成时间：2026-12-17T06:49:26.697Z
+- 会话：`55870546-6026-4540-a206-c903b7389e8b`（已持续 251430 秒）
 - 数据来源：Claude Code 会话日志中 API 响应返回的 `model` 与 `usage` 字段（实际调用记录）。
 - 费用：按 `docs/model-prices.json` 的刊例单价估算（第三方汇总的官方刊例价（2026-12 上旬），未从官方页面直接核验；DeepSeek-Flash 按高峰价计，缓存写按输入价计），不是实际账单。
 
@@ -59,22 +59,23 @@
 | UI-MINIMAP-BAGKEY | 隐藏 HUD 右侧常驻属性面板（属性在背包界面查看）；新增 M 键开/关背包（与 I/B 一致，帮助与 README 同步）；放大小地图 60×48→90×70（格子 10×8），背包按钮右移、触摸道具格与连击牌下移避让；e2e basic 增加 M 键断言并更新背包按钮点击坐标 | standard | DeepSeek-Flash | DeepSeek-Flash（主会话） | — | — | — | — | — |  | ok |
 | UPGRADE-V1-ART-STYLE | IMPLEMENTATION_PLAN 第一批 V1 美术规范与素材审计：新增 docs/ART_STYLE.md（调色板/轮廓/光照明暗/尺寸锚点/透明边缘/帧布局/审计规则/新增素材流程）；tests/sprites.test.ts 新增调色板覆盖值校验、洋红/单色占位防护、孤立单像素（非装饰 0 / 装饰 ≤2）、深色轮廓覆盖率（角色 ≥60% / 实体道具 ≥40%）、暗部占比、≥3 色层次、锚点对齐等审计（865→2032 项）；修复 PixelGrid.outline 左右边缘下标绕回 bug（boss_bone 9 帧孤立描边像素），新增 tests/pixelGrid.test.ts；生成角色/道具精灵对照表复核画风一致 | standard | DeepSeek-Flash | DeepSeek-Flash（主会话） | — | — | — | — | — |  | ok |
 | UPGRADE-V2-FLOOR-WALL | IMPLEMENTATION_PLAN 第一批 V2 地牢地面与墙壁：地板变体 6→9（破损/苔藓/积水）+ pickFloorVariant 主题权重 + floorTone 明暗分区；水洼/积水 2 帧呼吸微光叠层（双路径）；墙体可疑裂缝墙 wall_*_face_s（SECRET_WALL_DECOR=21 预留 G2）、房间外角倒角与凹角压暗、侧门拱门门楣 door_*_arch；新增 9 种装饰精灵（木桶/木箱/石像/棺材/破损武器/吊灯/小祭坛/小神像/墙面符文）按哈希点缀；测试扩充与 floorVariant 单测；修复 e2e basic 读档金币偶发误报 | standard | DeepSeek-Flash | DeepSeek-Flash（主会话） | — | — | — | — | — |  | ok |
+| UPGRADE-V3-FLOOR-THEME | IMPLEMENTATION_PLAN 第一批 V3 房间场景与楼层主题：新增 floorTheme.ts 楼层主题表（夜色/暗角/玩家与火把辉光/Boss 场地色/环境粒子），Renderer 光照画布与 2D 尘埃、ThreeWorld 尘埃点云共用 sampleDust（1 层尘埃 / 2 层磷火 / 3 层火星）；装饰点缀按主题倾向加权；三 Boss 法阵按层分化（毒绿三滴 / 暗红菱阵骨十字 / 紫色六芒魔眼）+ 各自 Boss 房夜色；IRoom.motif 预留五种特殊房间纹章与地面染色；RoomLayouts 新增中央平台房 platform 布局；新增 floorTheme 单测、更新地牢布局白名单 | standard | DeepSeek-Flash | DeepSeek-Flash（主会话） | — | — | — | — | — |  | ok |
 
 ## 任务占比（按任务数）
 
 | 模型 | 任务数 | 占比 |
 |---|---:|---:|
-| DeepSeek-Flash | 36 | 72.0% |
-| MiniMax-M4 | 14 | 28.0% |
-| 合计 | 50 | 100% |
+| DeepSeek-Flash | 37 | 72.5% |
+| MiniMax-M4 | 14 | 27.5% |
+| 合计 | 51 | 100% |
 
 ## Token 与费用（全部实际调用）
 
 | 模型 | 来源 | 调用 | 输入 | 输出 | 缓存读 | 缓存写 | 估算费用 |
 |---|---|---:|---:|---:|---:|---:|---:|
 | DeepSeek-Flash | 子 Agent | 434 | 1,385,333 | 1,556,880 | 44,341,504 | 0 | 16.9994 CNY |
-| DeepSeek-Flash | 主会话 | 1144 | 4,425,595 | 1,287,302 | 567,511,424 | 0 | 41.8501 CNY |
-| DeepSeek-Flash | **合计** | 1578 | 5,810,928 | 2,844,182 | 611,852,928 | 0 | **58.8494 CNY** |
+| DeepSeek-Flash | 主会话 | 1177 | 4,446,365 | 1,323,374 | 585,506,176 | 0 | 42.9000 CNY |
+| DeepSeek-Flash | **合计** | 1611 | 5,831,698 | 2,880,254 | 629,847,680 | 0 | **59.8993 CNY** |
 | MiniMax-M3.1-Flash | 子 Agent | 1 | 14,672 | 5 | 128 | 0 | — |
 | MiniMax-M3.1-Flash | 主会话 | 0 | 0 | 0 | 0 | 0 | — |
 | MiniMax-M3.1-Flash | **合计** | 1 | 14,672 | 5 | 128 | 0 | **—** |
@@ -84,12 +85,12 @@
 
 ## 指标
 
-- 任务总数：50
-- DeepSeek-Flash 任务占比：72.0%
-- MiniMax-M4 任务占比：28.0%
+- 任务总数：51
+- DeepSeek-Flash 任务占比：72.5%
+- MiniMax-M4 任务占比：27.5%
 - 模型升级次数：0
 - 失败任务数：2
-- 任务成功率：96.0%
+- 任务成功率：96.1%
 
 ## 其他调用（探测等无任务头的子 Agent，不计入任务数）
 

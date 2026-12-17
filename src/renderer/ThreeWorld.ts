@@ -25,6 +25,8 @@ import { playerSheet, playerViewDir } from './playerView';
 import { computeWeaponPose, HAND_COLORS, HAND_PATTERN } from './weaponView';
 import { hurtFlashColor, hurtRing, invulnBlinkAlpha, PLAYER_HURT_FLASH } from './feedback';
 import { pickFloorVariant } from './sprites/tileSprites';
+import { floorTheme, sampleDust } from './floorTheme';
+import type { DustSample } from './floorTheme';
 import type { GlowLight } from './Renderer';
 
 const TORCH_DECOR = 20;
@@ -693,7 +695,7 @@ export class ThreeWorld implements FxSink {
       }
       this.lightTex.needsUpdate = true;
     }
-    this.updateDust(world.time.elapsed);
+    this.updateDust(world.time.elapsed, world.floor);
 
     // 暖色 / 魔法辉光（画在光照层之上）
     if (glows) {
@@ -1087,24 +1089,28 @@ export class ThreeWorld implements FxSink {
     this.fogTex.needsUpdate = true;
   }
 
-  private updateDust(t: number): void {
+  /** 环境粒子（第 8 批 V3）：按楼层主题取色与运动（与 Renderer.drawDust 共用 floorTheme.sampleDust） */
+  private readonly dustScratch: DustSample = { x: 0, y: 0, a: 0, c: 0 };
+
+  private updateDust(t: number, floor: number): void {
     const dust = this.dust;
     const pos = this.dustPos;
     const col = this.dustCol;
     if (!dust || !pos || !col) return;
-    const c = linearColor('#b9b7c4');
-    for (let i = 0; i < DUST_COUNT; i++) {
-      const seed = i * 127.1 + 43.7;
-      const sp = 3 + ((i * 37) % 5);
-      const x = (((seed * 61.3 + t * sp) % LOGICAL_W) + LOGICAL_W) % LOGICAL_W;
-      const y = (((seed * 23.9 + t * (sp * 0.45) + Math.sin(t * 0.7 + i) * 6) % LOGICAL_H) + LOGICAL_H) % LOGICAL_H;
-      const a = 0.18 + 0.2 * (0.5 + 0.5 * Math.sin(t * 1.6 + i * 1.9));
-      pos[i * 3] = x - LOGICAL_W / 2;
-      pos[i * 3 + 1] = LOGICAL_H / 2 - y;
+    const th = floorTheme(floor);
+    const d = th.dust;
+    const s = this.dustScratch;
+    // 先把缓冲清零：各主题粒子数不同（16～22），未用到的顶点保持透明
+    for (let i = 0; i < DUST_COUNT * 3; i++) col[i] = 0;
+    for (let i = 0; i < d.count && i < DUST_COUNT; i++) {
+      sampleDust(th, i, t, s);
+      const c = linearColor(d.colors[s.c]);
+      pos[i * 3] = s.x - LOGICAL_W / 2;
+      pos[i * 3 + 1] = LOGICAL_H / 2 - s.y;
       pos[i * 3 + 2] = 0;
-      col[i * 3] = c[0] * a;
-      col[i * 3 + 1] = c[1] * a;
-      col[i * 3 + 2] = c[2] * a;
+      col[i * 3] = c[0] * s.a;
+      col[i * 3 + 1] = c[1] * s.a;
+      col[i * 3 + 2] = c[2] * s.a;
     }
     const geo = dust.geometry;
     (geo.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
